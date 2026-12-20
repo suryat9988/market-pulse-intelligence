@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let state=null, activeView="monitor", selectedSymbol="", range=60, populatedRun="", actionPending=false, captureError="";
-let runs=[], studyResult=null;
+let runs=[], studyResult=null, reviewSequence=0, reviewedRun="", preferredRun="";
 const fmt=(v,d=2)=>v===null||v===undefined||!Number.isFinite(Number(v))?"—":Number(v).toFixed(d);
 const ms=v=>v===null||v===undefined?"—":fmt(v,1)+" ms";
 const stamp=v=>v?new Date(v).toISOString().slice(0,19).replace("T"," "):"—";
@@ -158,7 +158,7 @@ function render(data){
 async function captureAction(path,payload){
   if(actionPending)return;
   actionPending=true;captureError="";$("capture-action").disabled=true;$("start-button").disabled=true;$("stop-button").disabled=true;$("capture-status").textContent=path.includes("stop")?"Stopping capture…":"Starting a new capture…";
-  try{const data=await api(path,payload);actionPending=false;render(data);if(path.includes("start"))showView("monitor");}
+  try{const data=await api(path,payload);actionPending=false;render(data);if(path.includes("start"))showView("monitor");else{preferredRun=data.run_id;showView("research");}}
   catch(e){actionPending=false;captureError=e.message;if(state)renderSettings();$("capture-status").textContent=e.message;$("detail").textContent=e.message;$("capture-action").disabled=false;}
 }
 $("capture-action").addEventListener("click",()=>{if(state?.capture_running)captureAction("/api/session/stop",{});else showView("settings");});
@@ -174,22 +174,57 @@ function updateResearchSymbols(){
   const s=$("study-symbol"),previous=s.value,run=runs.find(r=>r.run_id===$("run-select").value);
   s.replaceChildren(option("All symbols",""));for(const symbol of run?.symbols||[])s.append(option(symbol,symbol));if(run?.symbols.includes(previous))s.value=previous;
 }
-$("run-select").addEventListener("change",()=>{updateResearchSymbols();studyResult=null;$("export-study").disabled=true;$("study-status").textContent="Select Evaluate run.";$("study-metrics").replaceChildren();$("study-table-wrap").hidden=true;});
+$("run-select").addEventListener("change",()=>{updateResearchSymbols();studyResult=null;$("export-study").disabled=true;$("study-status").textContent="Select Evaluate run.";$("study-metrics").replaceChildren();$("study-table-wrap").hidden=true;refreshReview();});
 $("study-symbol").addEventListener("change",()=>{studyResult=null;$("export-study").disabled=true;$("study-metrics").replaceChildren();$("study-table-wrap").hidden=true;$("study-status").textContent="Select Evaluate run.";});
 async function refreshResearch(){
   $("refresh-runs").disabled=true;
   try{
     const [journal,notes]=await Promise.all([api("/api/runs"),api("/api/notes")]);runs=journal.runs;
-    const run=$("run-select"),noteRun=$("note-run"),prev=run.value,prevNote=noteRun.value;
+    const run=$("run-select"),noteRun=$("note-run"),prev=preferredRun||run.value,prevNote=noteRun.value;preferredRun="";
     run.replaceChildren();noteRun.replaceChildren(option("General note",""));
     for(const r of runs){const label=stamp(r.started)+" · "+r.feed.toUpperCase()+" · "+num(r.bars)+" bars";run.append(option(label,r.run_id));noteRun.append(option(label,r.run_id));}
     if(runs.some(r=>r.run_id===prev))run.value=prev;if(runs.some(r=>r.run_id===prevNote))noteRun.value=prevNote;
     $("study-button").disabled=!runs.length;updateResearchSymbols();
-    renderNotes(notes.notes);
+    renderNotes(notes.notes);await refreshReview();
   }catch(e){$("study-status").textContent=e.message;}
   finally{$("refresh-runs").disabled=false;}
 }
 $("refresh-runs").addEventListener("click",refreshResearch);
+async function refreshReview(){
+  const run=$("run-select").value, sequence=++reviewSequence;
+  reviewedRun="";$("review-content").hidden=true;$("review-status").textContent="Reading session review…";
+  if(!run){$("review-status").textContent="No recorded run selected.";return;}
+  try{
+    const data=await api("/api/review?"+new URLSearchParams({run}));
+    if(sequence!==reviewSequence)return;
+    renderReview(data,run);
+  }catch(err){if(sequence===reviewSequence)$("review-status").textContent=err.message;}
+}
+function renderReview(data,run){
+  const r=data.report;
+  if(!r){$("review-status").textContent="No completed review for this run. Use Stop capture to generate a report.";$("review-content").hidden=true;return;}
+  reviewedRun=run;$("review-content").hidden=false;$("review-form").reset();
+  $("review-status").textContent=stamp(r.created)+" UTC · "+r.feed.toUpperCase()+" · "+r.symbols.join(", ")+" · adaptation locked";
+  const facts=$("review-facts");facts.replaceChildren();
+  const quality=Object.entries(r.dispositions).filter(([key])=>!["accepted_bar","observed"].includes(key));
+  const rows=[["Final capture status",r.final_phase.replaceAll("_"," ")],["Committed observations",num(r.observations)],["Accepted bars",num(r.accepted_bars)],["Confirmed pulses",num(r.pulses)],
+    ...quality.map(([key,value])=>[key.replaceAll("_"," "),num(value)]),
+    ...r.outcomes.map(o=>[o.horizon_bars+"m forward windows",num(o.usable)+" usable / "+num(o.missing)+" missing"])];
+  for(const [label,value] of rows){const item=el("div",undefined,"quality-item");item.append(el("span",label),el("strong",value));facts.append(item);}
+  $("review-interpretation").textContent=r.interpretation;
+  $("review-limitations").replaceChildren(...r.limitations.map(v=>el("li",v)));
+  const history=$("review-history");history.replaceChildren();
+  for(const d of data.decisions){const article=el("article",undefined,"note-item");article.append(el("strong",d.decision),el("small",stamp(d.created)+" UTC"));if(d.interpretation)article.append(el("p",d.interpretation));if(d.next_experiment)article.append(el("p","Next: "+d.next_experiment));history.append(article);}
+}
+$("review-form").addEventListener("submit",async event=>{
+  event.preventDefault();const run=reviewedRun,sequence=reviewSequence;if(!run)return;
+  $("review-save").disabled=true;
+  try{
+    const data=await api("/api/review/decision",{run_id:run,decision:$("review-decision").value,interpretation:$("review-correction").value,next_experiment:$("review-next").value});
+    if(sequence===reviewSequence){renderReview(data,run);$("review-status").textContent+=" · decision saved";}
+  }catch(err){if(sequence===reviewSequence)$("review-status").textContent=err.message;}
+  finally{$("review-save").disabled=false;}
+});
 function renderNotes(notes){
   const box=$("notes");box.replaceChildren();
   if(!notes.length){box.append(el("div","No research notes yet.","empty-card"));return;}

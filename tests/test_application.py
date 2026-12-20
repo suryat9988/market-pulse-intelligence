@@ -81,3 +81,39 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(run["run_id"],current["run_id"])
         self.assertEqual(run["bars"],1)
         self.assertEqual(run["observations"],1)
+
+
+    def test_empty_review_has_no_knowledge_or_adaptation(self):
+        current=self.app.start({"symbols":["NVDA"]})
+        run=current["run_id"]
+        self.assertIsNone(self.app.review(run)["report"])
+        self.app.stop_capture()
+        report=self.app.review(run)["report"]
+        self.assertEqual(report["observations"],0)
+        self.assertIn("No committed observations",report["interpretation"])
+        self.assertEqual(report["adaptation_status"],"locked")
+        self.assertIsNone(report["proposal"])
+        self.app.stop_capture()
+        self.assertEqual(self.app.review(run)["report"],report)
+
+    def test_review_decisions_append_without_changing_settings(self):
+        current=self.app.start({"symbols":["NVDA"],"pulse":{"span":4}})
+        run=current["run_id"]
+        payload={"run_id":run,"decision":"accept","interpretation":"","next_experiment":"Collect more evidence."}
+        with self.assertRaises(ValueError): self.app.decide_review(payload)
+        ts=datetime(2026,1,5,14,30,tzinfo=timezone.utc)
+        self.app.collector.ingest({"T":"b","S":"NVDA","t":ts.isoformat(),"c":100,"v":2},
+                                  epoch_ns(ts+timedelta(minutes=1))+100_000_000)
+        self.app.stop_capture()
+        first=self.app.review(run)["report"]
+        self.assertEqual(first["accepted_bars"],1)
+        self.assertTrue(all(s["usable"]==0 for s in first["outcomes"]))
+        one=self.app.decide_review(payload)
+        self.assertEqual(one["decisions"][0]["decision"],"accept")
+        with self.assertRaises(ValueError): self.app.decide_review({**payload,"decision":"correct"})
+        with self.assertRaises(ValueError): self.app.decide_review({**payload,"decision":"approve_adaptation"})
+        two=self.app.decide_review({**payload,"decision":"correct","interpretation":"No basis for a causal conclusion."})
+        self.assertEqual([d["decision"] for d in two["decisions"]],["correct","accept"])
+        self.assertEqual(two["report"],first)
+        self.assertEqual(self.app.snapshot()["config"]["span"],4)
+        self.assertFalse(self.app.snapshot()["capture_running"])

@@ -104,3 +104,18 @@ class ServerTests(unittest.TestCase):
             urlopen(self.base+"/api/research?run=invalid")
         self.assertEqual(cm.exception.code,400)
         cm.exception.close()
+
+    def test_review_api_and_no_adaptation_endpoint(self):
+        data=self.post({"symbols":["NVDA"]},"/api/session/start")
+        self.post({},"/api/session/stop")
+        run=data["run_id"]
+        with urlopen(self.base+"/api/review?run="+run) as r:
+            report=json.load(r)["report"]
+        self.assertEqual(report["adaptation_status"],"locked")
+        saved=self.post({"run_id":run,"decision":"defer","interpretation":"","next_experiment":"Collect real data."},"/api/review/decision")
+        self.assertEqual(saved["decisions"][0]["decision"],"defer")
+        self.assertEqual(saved["report"],report)
+        with self.assertRaises(HTTPError) as cm:
+            self.post({"approved":True},"/api/adapt")
+        self.assertEqual(cm.exception.code,404)
+        cm.exception.close()

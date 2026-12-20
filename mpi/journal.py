@@ -28,6 +28,17 @@ class Journal:
             UNIQUE(observation_id)
         );
         CREATE INDEX IF NOT EXISTS pulses_run_symbol ON pulses(run_id, symbol);
+        CREATE INDEX IF NOT EXISTS observations_accepted_run
+            ON observations(run_id, id) WHERE disposition='accepted_bar';
+        CREATE TABLE IF NOT EXISTS session_reviews (
+            run_id TEXT PRIMARY KEY, created_ns INTEGER NOT NULL, report_json TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS review_decisions (
+            id INTEGER PRIMARY KEY, run_id TEXT NOT NULL, created_ns INTEGER NOT NULL,
+            decision TEXT NOT NULL CHECK(decision IN ('accept','correct','defer')),
+            interpretation TEXT NOT NULL, next_experiment TEXT NOT NULL,
+            FOREIGN KEY(run_id) REFERENCES session_reviews(run_id)
+        );
         CREATE TABLE IF NOT EXISTS notes (
             id INTEGER PRIMARY KEY, run_id TEXT, created_ns INTEGER NOT NULL,
             title TEXT NOT NULL, hypothesis TEXT NOT NULL, evidence TEXT NOT NULL,

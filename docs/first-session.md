@@ -20,8 +20,8 @@
 
 ## After the session
 
-- [ ] Stop via Ctrl+C and retain the local database securely under applicable feed licensing terms.
+- [ ] Stop using the dashboard Stop capture button to generate the session review (Ctrl+C only closes the app) and retain the local database securely under applicable feed licensing terms.
 - [ ] Run `python -m mpi.research --symbol NVDA --output exports/nvda-research.json`.
-- [ ] Inspect coverage and counts; missing labels are null, not zero.
+- [ ] Inspect coverage and counts; missing labels are null, not zero. Accept, correct or defer the factual summary. Automated adaptation remains locked.
 - [ ] Use the Research workspace to select the captured run, evaluate outcomes and append a hypothesis note. Discuss what was observable vs assumed. Document which hypotheses held up, which failed, and proposed next experiment.
 - [ ] Evaluate throughput before deciding whether to add an asynchronous bounded queue, SSE, Angular or further services.

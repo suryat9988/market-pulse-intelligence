@@ -70,3 +70,7 @@ The dashboard now offers explicit start/stop controls, settings for a new immuta
 - Reject adding background queues, remote caches, extra feeds, or LLM calls until measured data suggests a need. These do not guarantee throughput and can introduce additional delays. A real market session is necessary to calibrate or revise limits.
 
 Provider protocol references: [streaming market data](https://docs.alpaca.markets/us/docs/streaming-market-data), [real-time stock data](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data).
+
+## ADR-007: supervised learning and explicit adaptation boundary
+
+Adopt [learning governance v1](learning-governance.md). Generate one immutable factual review for an explicitly stopped run and append the maintainer's accept/correct/defer decision. It is not a predictive-confidence score, and approval of the factual report is not approval of a new model. All automated adaptation is locked; manually pre-registered experiment settings remain available. A future adaptive subsystem must separately persist specific proposals, human approvals, independent validation and rollback, never modifying past observations or a running session. The review uses local committed data only and is calculated after capture stops, not on the live Reflex path.

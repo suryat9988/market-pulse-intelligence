@@ -27,7 +27,7 @@ Open http://127.0.0.1:8000. In **Settings**, choose symbols, feed, capture detai
 
 - **Monitor:** observed trade prices, selectable symbol and time window, real bar closes, normalized pulse scores, pulse confirmations and data integrity.
 - **Latency:** per-symbol trade and bar delivery-age percentiles, processing latency and quality counters.
-- **Research:** select an actual captured run and evaluate available 5/15/30/60-bar forward outcomes, export JSON and append research notes to your local journal.
+- **Research:** select an actual captured run and evaluate available 5/15/30/60-bar forward outcomes, export JSON and append research notes to your local journal. Stop capture to generate a factual session review and accept, correct or defer it; adaptive changes remain locked.
 - **Settings:** control an explicit capture session and pre-register watchlist, feed and numerical parameters. Stop a capture before starting another one. New sessions preserve earlier recorded runs; credentials must be configured locally.
 
 The UI is loopback-only and does not send or expose credentials. The application rejects unexpected host and cross-origin requests. It has no brokerage or order API.
@@ -44,6 +44,10 @@ Use the Stop capture button to end a run while keeping the workspace open; Ctrl+
 - Local responsive four-screen browser app and session controls, plus an HTTP real-CSV research endpoint if you later import an actual contiguous historical session.
 - Recorded-data outcome CLI, unit and integration tests, GitHub Actions workflow.
 - Architecture, research roadmap, founder/research lead responsibilities, and first-session checklist.
+
+## Learning governance
+
+[Starter rules and human adaptation gate](docs/learning-governance.md). The app generates a deterministic review after an explicit Stop capture, summarizes committed evidence and missing forward windows, and records your decisions. No automatic knowledge promotion, deletion, configuration changes or AI provider calls.
 
 ## First live experiment
 

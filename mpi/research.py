@@ -43,7 +43,16 @@ def evaluate(path: Path, symbol: str | None = None, run_id: str | None = None) -
             by_id[obs_id] = (key,len(series))
             series.append({"time":ts,"close":float(raw["c"]),"segment":segment,"segment_length":length})
         events = []
-        for run, obs_id, ticker, payload in db.execute("SELECT run_id,observation_id,symbol,payload_json FROM pulses ORDER BY id"):
+        pulse_filters = []
+        pulse_args = []
+        if symbol:
+            pulse_filters.append("symbol=?"); pulse_args.append(symbol)
+        if run_id:
+            pulse_filters.append("run_id=?"); pulse_args.append(run_id)
+        pulse_query = "SELECT run_id,observation_id,symbol,payload_json FROM pulses"
+        if pulse_filters:
+            pulse_query += " WHERE " + " AND ".join(pulse_filters)
+        for run, obs_id, ticker, payload in db.execute(pulse_query + " ORDER BY id", pulse_args):
             if obs_id not in by_id:
                 continue
             key,i = by_id[obs_id]

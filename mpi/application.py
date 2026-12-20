@@ -11,6 +11,7 @@ from .engine import Config
 from .live import Collector, iso_ns
 from .provider import AlpacaStream
 from .research import evaluate
+from .review import generate_review, read_review
 
 
 class Conflict(RuntimeError):
@@ -84,11 +85,48 @@ class Application:
 
     def stop_capture(self):
         with self.lock:
+            prior_phase = self.collector.phase
             if not self.stream.close():
                 self.collector.status("stopping", "Waiting for the provider connection to close. Try again shortly.")
                 raise Conflict("Connection is still stopping; do not start a second stream.")
             self.collector.status("stopped", "Capture stopped. Previously observed values remain visible; they are not live.")
+            # No further provider events can arrive; run evaluation outside the
+            # capture path and persist the immutable factual report once.
+            generate_review(self.settings.database, self.collector.run_id, prior_phase if prior_phase in ("rejected","storage_error","capture_error","credentials_required","dependency_required") else self.collector.phase)
             return self.snapshot()
+
+    def review(self, run_id):
+        if not isinstance(run_id,str) or not re.fullmatch(r"[0-9a-f]{32}",run_id):
+            raise ValueError("Choose a recorded run.")
+        db=self._db(readonly=True)
+        try:
+            if db.execute("SELECT 1 FROM runs WHERE run_id=?",(run_id,)).fetchone() is None:
+                raise ValueError("Recorded run not found.")
+            return read_review(db, run_id)
+        finally:
+            db.close()
+
+    def decide_review(self, request):
+        if not isinstance(request,dict) or set(request)!={"run_id","decision","interpretation","next_experiment"}:
+            raise ValueError("Expected run, decision, interpretation and next experiment.")
+        run_id=request["run_id"]
+        if not isinstance(run_id,str) or not re.fullmatch(r"[0-9a-f]{32}",run_id):
+            raise ValueError("Choose a recorded run.")
+        decision=request["decision"]
+        if decision not in ("accept","correct","defer"):
+            raise ValueError("Choose accept, correct, or defer.")
+        interpretation=text_field(request["interpretation"],"Interpretation or correction",3000,decision=="correct")
+        next_experiment=text_field(request["next_experiment"],"Next experiment",2000,False)
+        db=self._db()
+        try:
+            with db:
+                if db.execute("SELECT 1 FROM session_reviews WHERE run_id=?",(run_id,)).fetchone() is None:
+                    raise ValueError("Stop the capture and review its factual report first.")
+                db.execute("INSERT INTO review_decisions(run_id,created_ns,decision,interpretation,next_experiment) VALUES(?,?,?,?,?)",
+                           (run_id,time.time_ns(),decision,interpretation,next_experiment))
+            return read_review(db,run_id)
+        finally:
+            db.close()
 
     def _db(self, readonly=False):
         path=self.settings.database.resolve()

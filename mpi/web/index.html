@@ -66,6 +66,23 @@
         <section id="research" class="view" hidden>
           <div class="page-header"><div><p class="kicker">Observe · reason · learn</p><h1>Research workspace</h1><p>Evaluate recorded observations and document hypotheses. No live trading.</p></div><button id="refresh-runs" class="button secondary">Refresh journal</button></div>
           <section class="panel study-panel"><div class="panel-heading"><div><h2>Recorded pulse study</h2><p>Forward outcomes from previously confirmed pulses using as-observed bars.</p></div><button id="export-study" class="button secondary" disabled>Export JSON</button></div><form id="study-form" class="study-form"><label>Capture run<select id="run-select" required></select></label><label>Symbol<select id="study-symbol"><option value="">All symbols</option></select></label><button class="button primary" id="study-button" type="submit">Evaluate run</button></form><p id="study-status" class="message" role="status">Select a recorded run.</p><div class="metrics study-metrics" id="study-metrics"></div><div class="scroll" id="study-table-wrap" hidden><table><thead><tr><th>Detected UTC</th><th>Symbol</th><th>Shape</th><th>5m (bp)</th><th>15m (bp)</th><th>30m (bp)</th><th>60m (bp)</th></tr></thead><tbody id="study-events"></tbody></table></div><p class="footnote">Each outcome uses the next accepted close as reference; missing future bars are null. Directional log returns are descriptive, not trade P&amp;L or calibrated forecasts.</p></section>
+          <section class="panel" id="session-review">
+            <div class="panel-heading"><div><h2>Session review &amp; human decisions</h2><p>After capture stops, review its evidence before considering any change.</p></div></div>
+            <p class="message" id="review-status" role="status">Select a stopped capture run above.</p>
+            <div id="review-content" hidden>
+              <div id="review-facts" class="quality-list"></div>
+              <p id="review-interpretation"></p>
+              <ul class="checklist" id="review-limitations"></ul>
+              <form id="review-form">
+                <label>Do you accept this factual interpretation?<select id="review-decision" required><option value="">Choose a decision</option><option value="accept">Accept factual summary</option><option value="correct">Correct interpretation</option><option value="defer">Defer — need more evidence</option></select></label>
+                <label>What did the system misunderstand, or what evidence is missing?<textarea id="review-correction" rows="3" maxlength="3000"></textarea></label>
+                <label>What should we investigate next?<textarea id="review-next" rows="2" maxlength="2000"></textarea></label>
+                <button id="review-save" type="submit" class="button primary">Record decision</button>
+              </form>
+              <p class="footnote">Adaptation is locked. Accepting this report changes no rules, configuration or trusted knowledge.</p>
+              <div id="review-history"></div>
+            </div>
+          </section>
           <section class="research-grid"><div class="panel"><div class="panel-heading"><div><h2>New research note</h2><p>Append an immutable note to your local journal.</p></div></div><form id="note-form"><label>Title<input name="title" required maxlength="160" placeholder="What are you investigating?"></label><label>Associate with capture run<select name="run_id" id="note-run"><option value="">General note</option></select></label><label>Hypothesis<textarea name="hypothesis" required maxlength="5000" rows="4" placeholder="State a falsifiable hypothesis before examining its outcome."></textarea></label><label>Evidence and counterevidence<textarea name="evidence" maxlength="5000" rows="3" placeholder="What supports or contradicts this?"></textarea></label><label>Next experiment<textarea name="next_step" maxlength="2000" rows="2" placeholder="What would change your mind?"></textarea></label><button class="button primary" type="submit">Save note</button><p id="note-status" class="message" role="status"></p></form></div><div class="panel"><div class="panel-heading"><div><h2>Research journal</h2><p>Your observations and decisions.</p></div></div><div id="notes"><div class="empty-card">No research notes yet.</div></div></div></section>
         </section>
         <section id="settings" class="view" hidden>

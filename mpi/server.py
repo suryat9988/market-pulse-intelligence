@@ -58,6 +58,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond({"runs":self.server.app.runs()})
             elif path == "/api/notes":
                 self.respond({"notes":self.server.app.notes()})
+            elif path == "/api/review":
+                self.respond(self.server.app.review(parse_qs(parsed.query).get("run",[""])[0]))
             elif path == "/api/research":
                 query=parse_qs(parsed.query)
                 self.respond(self.server.app.research(query.get("run",[""])[0],query.get("symbol",[""])[0]))
@@ -72,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return
         path=urlparse(self.path).path
-        if path not in {"/api/analyze","/api/session/start","/api/session/stop","/api/notes"}:
+        if path not in {"/api/analyze","/api/session/start","/api/session/stop","/api/notes","/api/review/decision"}:
             return self.respond({"error": "Not found"}, 404)
         try:
             if self.headers.get_content_type() != "application/json":
@@ -89,6 +91,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(self.server.app.stop_capture())
             elif path == "/api/notes":
                 self.respond(self.server.app.add_note(payload),201)
+            elif path == "/api/review/decision":
+                self.respond(self.server.app.decide_review(payload),201)
             else:
                 if payload.get("source") != "csv":
                     raise ValueError("Only real-data CSV input is supported by the research endpoint.")
