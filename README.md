@@ -44,6 +44,10 @@ python -m mpi --asset crypto
 
 Open http://127.0.0.1:8001, select **BTC/USD** in Settings and start capture. The existing equity process remains `python -m mpi` at port 8000. Start just one feed initially to avoid consuming unnecessary connections. Crypto uses Alpaca's dedicated US crypto WebSocket and its own SQLite journal `data/mpi-crypto.sqlite3`; equity stays in `data/mpi.sqlite3`. A guard rejects mixed-asset journals. Crypto config is under `MPI_CRYPTO_*` in .env. See [crypto experiment](docs/crypto-engine.md).
 
+## Local AI connection (opt-in)
+
+[MPI AI evidence bridge](docs/ai-evidence-bridge.md): use the local read-only MCP tools in a Codex client on your laptop, so AI can request bounded derived live signals and completed-session summaries without copying and pasting. Optional `requirements-ai.txt` dependency; enable only if provider data-sharing rights and the AI client's handling permit it. No brokerage, remote listener, paid API calls from MPI, or automatic model adaptation.
+
 ## What is implemented
 
 - Read-only secure WebSocket integration for real Alpaca trades, minute bars, and corrected minute bars; default watchlist NVDA, SPY, QQQ.

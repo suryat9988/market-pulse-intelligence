@@ -140,6 +140,7 @@ function renderSettings(){
     $("config-span").value=state.config.span;$("config-lookback").value=state.config.lookback;$("config-threshold").value=state.config.threshold;$("config-confirm").value=state.config.confirmation;$("config-age").value=state.bar_max_age_ms;
   }
   $("capture-status").textContent=captureError||state.detail;
+  $("ai-read-status").textContent=state.ai_read_enabled?"Enabled for local AI clients on this machine.":"Disabled. Start MPI with --ai-read to opt in.";
 }
 function render(data){
   state=data;const crypto=data.asset==="crypto";

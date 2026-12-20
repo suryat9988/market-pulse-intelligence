@@ -54,6 +54,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond({"status": "ok", "mode": "research_only"})
             elif path == "/api/live":
                 self.respond(self.server.app.snapshot())
+            elif path == "/api/evidence/live":
+                query=parse_qs(parsed.query)
+                if not self.server.app.ai_read:
+                    return self.respond({"error":"AI read interface disabled. Enable --ai-read explicitly."},403)
+                limit=int(query.get("limit",["5"])[0])
+                self.respond(self.server.app.live_evidence(query.get("symbol",[""])[0],limit))
+            elif path == "/api/evidence/review":
+                if not self.server.app.ai_read:
+                    return self.respond({"error":"AI read interface disabled. Enable --ai-read explicitly."},403)
+                self.respond(self.server.app.evidence_review(parse_qs(parsed.query).get("run",[""])[0]))
             elif path == "/api/runs":
                 self.respond({"runs":self.server.app.runs()})
             elif path == "/api/notes":
@@ -114,11 +124,12 @@ def main():
     parser.add_argument("--asset",choices=("equity","crypto"),default="equity")
     parser.add_argument("--port", type=int)
     parser.add_argument("--offline", action="store_true", help="Start without connecting to the data provider.")
+    parser.add_argument("--ai-read", action="store_true", help="Opt in to local derived AI evidence endpoints (review data-sharing permissions first).")
     parser.add_argument("--connect", action="store_true", help="Start a live capture immediately, if credentials are configured.")
     args = parser.parse_args()
     settings = Settings.from_env(args.asset)
     port = args.port if args.port is not None else 8001 if args.asset=="crypto" else 8000
-    app = Application(settings, auto_connect=args.connect and not args.offline)
+    app = Application(settings, auto_connect=args.connect and not args.offline, ai_read=args.ai_read)
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.app = app
     print(f"Market Pulse Intelligence ({args.asset}): http://127.0.0.1:{server.server_port}", flush=True)

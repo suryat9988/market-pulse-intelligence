@@ -12,6 +12,7 @@ from .live import Collector, iso_ns
 from .provider import AlpacaStream
 from .research import evaluate
 from .review import generate_review, read_review
+from .evidence import live_packet, review_packet
 
 
 class Conflict(RuntimeError):
@@ -30,7 +31,8 @@ def text_field(value, name, max_length, required=True):
 
 
 class Application:
-    def __init__(self, settings: Settings, *, auto_connect=False, stream_factory=AlpacaStream):
+    def __init__(self, settings: Settings, *, auto_connect=False, stream_factory=AlpacaStream, ai_read=False):
+        self.ai_read=ai_read
         self.defaults = settings
         self.settings = settings
         self.lock = threading.RLock()
@@ -49,7 +51,34 @@ class Application:
             data["credentials_configured"] = bool(self.settings.key and self.settings.secret)
             data["capture_running"] = bool(self.stream.thread and self.stream.thread.is_alive())
             data["bar_max_age_ms"] = self.settings.bar_max_age_ms
+            data["ai_read_enabled"] = self.ai_read
             return data
+
+    def live_evidence(self, symbol="", limit=5):
+        if not self.ai_read:
+            raise PermissionError("AI read interface is disabled. Enable --ai-read at startup.")
+        return live_packet(self.snapshot(),symbol,limit)
+
+    def evidence_review(self, run_id=""):
+        if not self.ai_read:
+            raise PermissionError("AI read interface is disabled. Enable --ai-read at startup.")
+        if run_id and (not isinstance(run_id,str) or not re.fullmatch(r"[0-9a-f]{32}",run_id)):
+            raise ValueError("Choose a recorded run.")
+        db=self._db(readonly=True)
+        try:
+            if run_id:
+                row=db.execute("SELECT report_json FROM session_reviews WHERE run_id=?",(run_id,)).fetchone()
+            else:
+                row=db.execute("SELECT run_id,report_json FROM session_reviews ORDER BY created_ns DESC LIMIT 1").fetchone()
+                if row: run_id=row["run_id"]
+            if not row:
+                return {"schema":"mpi-evidence-v1","packet_type":"completed_session_review",
+                        "asset":self.settings.asset,"status":"no_completed_review"}
+            counts={r["decision"]:r["n"] for r in db.execute(
+                "SELECT decision,COUNT(*) n FROM review_decisions WHERE run_id=? GROUP BY decision",(run_id,))}
+            return review_packet(json.loads(row["report_json"]),counts)
+        finally:
+            db.close()
 
     def start(self, request):
         if not isinstance(request, dict):
