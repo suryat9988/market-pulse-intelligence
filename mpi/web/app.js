@@ -106,17 +106,22 @@ function renderWatch(){
     const card=Array.from($("watchlist").querySelectorAll(".watch-card")).find(b=>b.dataset.symbol===s.symbol);
     if(!card)continue;
     const active=selectedSymbol===s.symbol;card.classList.toggle("selected",active);card.setAttribute("aria-pressed",String(active));
-    card.querySelector(".watch-price").textContent=s.trade?"$"+fmt(s.trade.price):"—";
+    const observed=state.capture_trades?s.trade:s.bar;
+    card.querySelector(".watch-top small").textContent=state.capture_trades?"Last trade":"Last bar close";
+    card.querySelector(".watch-price").textContent=observed?"$"+fmt(state.capture_trades?observed.price:observed.close):"—";
     const score=card.querySelector(".watch-score");score.textContent="Score "+fmt(s.latest_score);score.className="watch-score "+tone(s.latest_score);
-    card.querySelector(".watch-age").textContent=s.trade?"Delivery "+ms(s.trade.age_ms):"No data";
-    card.querySelector(".watch-time").textContent=s.trade?stamp(s.trade.time).slice(11)+" UTC":"Awaiting feed";
+    card.querySelector(".watch-age").textContent=observed?"Delivery "+ms(observed.age_ms):"No data";
+    card.querySelector(".watch-time").textContent=observed?stamp(observed.time).slice(11)+" UTC":"Awaiting feed";
   }
 }
 function renderLatency(){
   const p=state.processing_ms;$("process-50").textContent=ms(p.p50);$("process-95").textContent=ms(p.p95);$("process-99").textContent=ms(p.p99);
+  const batches=state.counts.committed_batches||0, observations=state.counts.observations||0;
+  $("capture-load").textContent=state.capture_trades?"Trades + minute bars · ":"Minute bars only · ";
+  $("capture-load").textContent+=num(observations)+" events / "+num(batches)+" commits · "+(batches?fmt(observations/batches,1):"—")+" events per commit · SQLite commit P95 "+ms(state.commit_ms.p95);
   const rows=$("latency-rows"),quality=$("quality-rows");rows.replaceChildren();quality.replaceChildren();
   for(const s of state.symbols){
-    for(const [label,d] of [["Trades",s.trade_age_ms],["Minute bars",s.bar_age_ms]])appendRow(rows,[s.symbol,label,num(d.n),ms(d.p50),ms(d.p95),ms(d.p99)]);
+    for(const [label,d] of [...(state.capture_trades?[["Trades",s.trade_age_ms]]:[]),["Minute bars",s.bar_age_ms]])appendRow(rows,[s.symbol,label,num(d.n),ms(d.p50),ms(d.p95),ms(d.p99)]);
     const c=s.counts;appendRow(quality,[s.symbol,num(c.accepted_bar),num(c.stale_bar),num(c.duplicate_or_out_of_order),num(c.clock_skew),num(c.invalid),num(c.revision_audit_only),num(s.gaps)]);
   }
 }
@@ -130,7 +135,7 @@ function renderSettings(){
   credentials.append(el("strong",ready?"Credentials loaded locally":"Data credentials required"),el("p",ready?"The API never returns your key or secret. Select your entitled feed.":"Copy .env.example to .env, add data credentials, then restart the server."));
   $("start-button").disabled=actionPending||state.capture_running||!ready;$("stop-button").disabled=actionPending||!state.capture_running;
   if(populatedRun!==state.run_id){
-    populatedRun=state.run_id;$("config-symbols").value=state.symbols.map(s=>s.symbol).join(", ");$("config-feed").value=state.feed;
+    populatedRun=state.run_id;$("config-symbols").value=state.symbols.map(s=>s.symbol).join(", ");$("config-feed").value=state.feed;$("config-capture").value=state.capture_trades?"trades":"bars";
     $("config-span").value=state.config.span;$("config-lookback").value=state.config.lookback;$("config-threshold").value=state.config.threshold;$("config-confirm").value=state.config.confirmation;$("config-age").value=state.bar_max_age_ms;
   }
   $("capture-status").textContent=captureError||state.detail;
@@ -138,7 +143,7 @@ function renderSettings(){
 function render(data){
   state=data;
   $("coverage").textContent=data.provider+" · "+data.coverage+" · real observations only";$("chart-feed").textContent=data.feed.toUpperCase()+" minute closes";
-  const active=data.phase==="streaming",warn=["credentials_required","quiet","rejected","reconnecting","storage_error","stopping"].includes(data.phase);
+  const active=data.phase==="streaming",warn=["credentials_required","quiet","rejected","reconnecting","storage_error","capture_error","stopping"].includes(data.phase);
   $("phase").textContent=data.phase.replaceAll("_"," ");$("phase").className="status-pill"+(active?" live":warn?" warn":"");
   $("side-dot").className="dot"+(active?" live":"");$("side-phase").textContent=data.phase.replaceAll("_"," ");$("side-feed").textContent=data.provider+" · "+data.feed.toUpperCase();
   $("detail").textContent=data.detail+(data.phase==="quiet"?" No recent event; the market may be closed or the feed inactive.":"");
@@ -161,7 +166,7 @@ $("stop-button").addEventListener("click",()=>captureAction("/api/session/stop",
 $("capture-form").addEventListener("input",()=>{captureError="";});
 $("capture-form").addEventListener("submit",event=>{
   event.preventDefault();
-  const payload={symbols:$("config-symbols").value.split(",").map(s=>s.trim().toUpperCase()).filter(Boolean),feed:$("config-feed").value,bar_max_age_ms:Number($("config-age").value),pulse:{span:Number($("config-span").value),lookback:Number($("config-lookback").value),threshold:Number($("config-threshold").value),confirmation:Number($("config-confirm").value)}};
+  const payload={symbols:$("config-symbols").value.split(",").map(s=>s.trim().toUpperCase()).filter(Boolean),feed:$("config-feed").value,capture_trades:$("config-capture").value==="trades",bar_max_age_ms:Number($("config-age").value),pulse:{span:Number($("config-span").value),lookback:Number($("config-lookback").value),threshold:Number($("config-threshold").value),confirmation:Number($("config-confirm").value)}};
   captureAction("/api/session/start",payload);
 });
 function option(text,value){const o=el("option",text);o.value=value;return o;}
@@ -225,8 +230,8 @@ $("export-study").addEventListener("click",()=>{
   const a=el("a");a.href=url;a.download="mpi-research-"+studyResult.run_id.slice(0,8)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 async function poll(){
-  try{const data=await api("/api/live");if(!actionPending)render(data);}
+  try{if(document.hidden)return;const data=await api("/api/live");if(!actionPending)render(data);}
   catch(e){$("phase").textContent="Local API unavailable";$("phase").className="status-pill warn";$("detail").textContent="Unable to reach collector. Values shown are previous observations, not live.";}
-  finally{setTimeout(poll,1000);}
+  finally{setTimeout(poll,document.hidden?5000:1000);}
 }
 poll();

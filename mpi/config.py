@@ -28,8 +28,11 @@ class Settings:
     pulse: Config = field(default_factory=Config)
     bar_max_age_ms: int = 10_000
     clock_skew_ms: int = 500
+    capture_trades: bool = True
 
     def __post_init__(self):
+        if type(self.capture_trades) is not bool:
+            raise ValueError("capture_trades must be true or false.")
         if self.feed not in ("iex", "sip"):
             raise ValueError("MPI_FEED must be iex or sip (no delayed or synthetic feed).")
         if not 1 <= len(self.symbols) <= 30 or len(set(self.symbols)) != len(self.symbols):
@@ -42,8 +45,12 @@ class Settings:
     @classmethod
     def from_env(cls):
         load_env()
+        capture_trades = os.getenv("MPI_CAPTURE_TRADES", "true").strip().lower()
+        if capture_trades not in ("true", "false"):
+            raise ValueError("MPI_CAPTURE_TRADES must be true or false.")
         return cls(
             symbols=tuple(s.strip().upper() for s in os.getenv("MPI_SYMBOLS", "NVDA,SPY,QQQ").split(",") if s.strip()),
+            capture_trades=capture_trades == "true",
             feed=os.getenv("MPI_FEED", "iex").strip().lower(),
             database=Path(os.getenv("MPI_DB", "data/mpi.sqlite3")),
             key=os.getenv("APCA_API_KEY_ID", ""),

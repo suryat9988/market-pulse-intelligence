@@ -40,12 +40,16 @@ class AlpacaStream:
                 # Never display raw provider errors: they may contain sensitive input.
                 if not code.isdigit():
                     code = "unknown"
+                if code == "407":
+                    raise ProviderRejected("Provider reports slow client (407). Capture stopped; reduce symbols or use bars-only mode.")
+                if code == "406":
+                    raise ProviderRejected("Provider connection limit reached (406). Close other market-data sessions before retrying.")
                 raise ProviderRejected("Provider rejected connection/subscription (code " + code + "). Check credentials and feed entitlement.")
 
     def _session(self, connect):
         endpoint = "wss://stream.data.alpaca.markets/v2/" + self.settings.feed
         self.collector.status("connecting", "Opening secure market-data WebSocket.")
-        with connect(endpoint, open_timeout=10, close_timeout=2, ping_interval=20, ping_timeout=10, max_queue=64) as ws:
+        with connect(endpoint, open_timeout=10, close_timeout=2, ping_interval=20, ping_timeout=10, max_queue=16, max_size=1024*1024) as ws:
             welcome = self._decode(ws.recv(timeout=10))
             self._check_error(welcome)
             ws.send(json.dumps({"action":"auth","key":self.settings.key,"secret":self.settings.secret}))
@@ -54,7 +58,10 @@ class AlpacaStream:
             if not any(x.get("T") == "success" and x.get("msg") == "authenticated" for x in auth):
                 raise ProviderRejected("Provider did not confirm authentication.")
             symbols = list(self.settings.symbols)
-            ws.send(json.dumps({"action":"subscribe","trades":symbols,"bars":symbols,"updatedBars":symbols}))
+            channels = {"bars": symbols, "updatedBars": symbols}
+            if self.settings.capture_trades:
+                channels["trades"] = symbols
+            ws.send(json.dumps({"action":"subscribe", **channels}))
             self.collector.status("subscribing","Awaiting subscription confirmation.")
             deadline = time.monotonic()+10
             while not self.stop.is_set():
@@ -64,11 +71,11 @@ class AlpacaStream:
                 received_ns = time.time_ns()
                 messages = self._decode(raw)
                 self._check_error(messages)
-                confirmed = any(x.get("T")=="subscription" and set(symbols)<=set(x.get("trades",[])) and set(symbols)<=set(x.get("bars",[])) and set(symbols)<=set(x.get("updatedBars",[])) for x in messages)
+                confirmed = any(x.get("T")=="subscription" and all(set(tickers)<=set(x.get(channel, [])) for channel, tickers in channels.items()) for x in messages)
                 if confirmed:
-                    self.collector.status("streaming","Subscribed to trades, minute bars and bar revisions. Quiet outside active sessions.")
-                    for event in messages:
-                        if event.get("S"): self.collector.ingest(event, received_ns)
+                    detail = "Subscribed to " + ("trades, " if self.settings.capture_trades else "") + "minute bars and bar revisions. Quiet outside active sessions."
+                    self.collector.status("streaming", detail)
+                    self.collector.ingest_batch([event for event in messages if event.get("S")], received_ns)
                     break
             while not self.stop.is_set():
                 try:
@@ -78,9 +85,7 @@ class AlpacaStream:
                     continue
                 messages = self._decode(raw)
                 self._check_error(messages)
-                for event in messages:
-                    if event.get("S"):
-                        self.collector.ingest(event, received_ns)
+                self.collector.ingest_batch([event for event in messages if event.get("S")], received_ns)
 
     def _run(self):
         try:
@@ -99,6 +104,8 @@ class AlpacaStream:
                 self.collector.status("storage_error", "Capture stopped: SQLite write failed. Check disk space and database.")
                 return
             except Exception as exc:
+                if self.collector.failed:
+                    return
                 self.collector.status("reconnecting", f"Connection interrupted ({type(exc).__name__}); retry in {delay}s.")
                 if self.stop.wait(delay):
                     break

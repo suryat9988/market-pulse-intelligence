@@ -40,15 +40,20 @@ class Journal:
             self.db.execute("INSERT INTO runs VALUES(?,?,?)",
                             (run_id, started_ns, json.dumps(settings, allow_nan=False)))
 
-    def record(self, run_id, received_ns, kind, symbol, exchange_time, age_ms, disposition, raw, pulse=None, detected_ns=None):
+    def record_batch(self, records):
+        """One durable transaction per bounded batch; pulse and observation stay atomic."""
         with self.db:
-            cur = self.db.execute(
-                "INSERT INTO observations(run_id,received_ns,kind,symbol,exchange_time,age_ms,disposition,raw_json) VALUES(?,?,?,?,?,?,?,?)",
-                (run_id, received_ns, kind, symbol, exchange_time, age_ms, disposition, json.dumps(raw, separators=(",", ":")))
-            )
-            if pulse is not None:
-                self.db.execute("INSERT INTO pulses(run_id,observation_id,symbol,detected_ns,payload_json) VALUES(?,?,?,?,?)",
-                                (run_id, cur.lastrowid, symbol, detected_ns, json.dumps(pulse, allow_nan=False)))
+            for record in records:
+                self._record(*record)
+
+    def _record(self, run_id, received_ns, kind, symbol, exchange_time, age_ms, disposition, raw, pulse, detected_ns):
+        cur = self.db.execute(
+            "INSERT INTO observations(run_id,received_ns,kind,symbol,exchange_time,age_ms,disposition,raw_json) VALUES(?,?,?,?,?,?,?,?)",
+            (run_id, received_ns, kind, symbol, exchange_time, age_ms, disposition, json.dumps(raw, separators=(",", ":")))
+        )
+        if pulse is not None:
+            self.db.execute("INSERT INTO pulses(run_id,observation_id,symbol,detected_ns,payload_json) VALUES(?,?,?,?,?)",
+                            (run_id, cur.lastrowid, symbol, detected_ns, json.dumps(pulse, allow_nan=False)))
 
     def close(self):
         self.db.close()

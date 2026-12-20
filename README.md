@@ -21,7 +21,7 @@ Copy `.env.example` to `.env`, insert your Alpaca key ID and secret **locally**,
 python -m mpi
 ```
 
-Open http://127.0.0.1:8000. In **Settings**, choose symbols, feed and pulse parameters, then select **Start new capture**. The app starts disconnected by default so you control when real data capture begins. Use `python -m mpi --connect` to connect immediately or `python -m mpi --offline` to keep the workspace disconnected at startup. With no credentials, live capture is disabled and the dashboard remains empty. There is no synthetic mode; unit tests use controlled fixtures only.
+Open http://127.0.0.1:8000. In **Settings**, choose symbols, feed, capture detail and pulse parameters, then select **Start new capture**. The app starts disconnected by default so you control when real data capture begins. Use `python -m mpi --connect` to connect immediately or `python -m mpi --offline` to keep the workspace disconnected at startup. With no credentials, live capture is disabled and the dashboard remains empty. There is no synthetic mode; unit tests use controlled fixtures only.
 
 ### Workspaces
 
@@ -32,12 +32,12 @@ Open http://127.0.0.1:8000. In **Settings**, choose symbols, feed and pulse para
 
 The UI is loopback-only and does not send or expose credentials. The application rejects unexpected host and cross-origin requests. It has no brokerage or order API.
 
-Use the Stop capture button to end a run while keeping the workspace open; Ctrl+C stops the local server. Your capture journal is local, in `data/mpi.sqlite3`. Monitor disk space; the v0.2 implementation commits each event separately, intentionally prioritizing a transparent record over maximum throughput.
+Use the Stop capture button to end a run while keeping the workspace open; Ctrl+C stops the local server. Your capture journal is local, in `data/mpi.sqlite3`. Monitor disk space. Incoming WebSocket frames are written in transactions of up to 128 events. No independent per-symbol API polling, artificial batch timer, or unbounded app queue. Bars-only capture reduces traffic when tick delivery measurements are not needed; the default keeps trades for latency research.
 
 ## What is implemented
 
 - Read-only secure WebSocket integration for real Alpaca trades, minute bars, and corrected minute bars; default watchlist NVDA, SPY, QQQ.
-- Provider timestamp vs local receipt time, per-event processing time, P50/P95/P99 over recent samples, per-symbol state, reconnect status.
+- Provider timestamp vs local receipt time, batch processing and commit time, P50/P95/P99 over recent samples, per-symbol state, reconnect status.
 - One-minute causal finite exponential return filter, rolling RMS normalization, confirmation-based direction and shape.
 - Explicit stale, late/corrected, duplicate/out-of-order, and invalid data handling. Missing minutes reset analysis; revised bars are journaled but not substituted into already-issued observations.
 - Append-only SQLite records: run settings, observed provider payloads, receipt timestamps, dispositions, immutable pulse events and research notes. No credentials in the journal.
@@ -84,6 +84,7 @@ docs/             system architecture, research gates, operating runbook
 |---|---|---|
 | MPI_SYMBOLS | NVDA,SPY,QQQ | Explicit watchlist |
 | MPI_FEED | iex | iex or entitled sip; delayed feed rejected |
+| MPI_CAPTURE_TRADES | true | false subscribes to minute bars and revisions only |
 | MPI_DB | data/mpi.sqlite3 | Local journal file |
 | MPI_SPAN | 5 | Causal filtered return window |
 | MPI_LOOKBACK | 30 | Prior RMS window |

@@ -53,7 +53,7 @@ class Application:
     def start(self, request):
         if not isinstance(request, dict):
             raise ValueError("Expected capture settings object.")
-        if set(request)-{"symbols","feed","pulse","bar_max_age_ms"}:
+        if set(request)-{"symbols","feed","pulse","bar_max_age_ms","capture_trades"}:
             raise ValueError("Unknown capture setting. Credentials and storage are configured locally, not via the API.")
         with self.lock:
             if self.stream.thread and self.stream.thread.is_alive():
@@ -71,7 +71,7 @@ class Application:
                 raise ValueError("Bar delivery age limit must be 100–60,000 ms.")
             new_settings = replace(self.settings, symbols=tuple(s.strip().upper() for s in symbols),
                                    feed=request.get("feed",self.settings.feed), pulse=new_config,
-                                   bar_max_age_ms=bar_max)
+                                   bar_max_age_ms=bar_max, capture_trades=request.get("capture_trades", self.settings.capture_trades))
             # Create and initialize successor state before discarding earlier state.
             successor = Collector(new_settings)
             new_stream = self.stream_factory(new_settings, successor)

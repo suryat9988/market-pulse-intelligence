@@ -45,10 +45,11 @@ class ApplicationTests(unittest.TestCase):
 
     def test_start_stop_and_run_history(self):
         first=self.app.snapshot()
-        new=self.app.start({"symbols":["SPY"],"pulse":{"span":4},"bar_max_age_ms":7000})
+        new=self.app.start({"symbols":["SPY"],"pulse":{"span":4},"bar_max_age_ms":7000,"capture_trades":False})
         self.assertNotEqual(first["run_id"],new["run_id"])
         self.assertTrue(new["capture_running"])
         self.assertEqual(new["config"]["span"],4)
+        self.assertFalse(new["capture_trades"])
         self.assertEqual(new["symbols"][0]["symbol"],"SPY")
         self.assertNotIn("UNREAL_SECRET",json.dumps(new))
         with self.assertRaises(Conflict): self.app.start({})
@@ -65,7 +66,7 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(self.app.notes()[0]["run_id"],run)
 
     def test_input_validation(self):
-        for bad in [{"feed":"delayed_sip"},{"symbols":["SPY","SPY"]},{"bar_max_age_ms":0},{"pulse":{"confirmation":1}},{"secret":"not allowed"}]:
+        for bad in [{"capture_trades":"false"},{"feed":"delayed_sip"},{"symbols":["SPY","SPY"]},{"bar_max_age_ms":0},{"pulse":{"confirmation":1}},{"secret":"not allowed"}]:
             with self.subTest(bad=bad),self.assertRaises(ValueError):
                 self.app.start(bad)
         with self.assertRaises(ValueError):

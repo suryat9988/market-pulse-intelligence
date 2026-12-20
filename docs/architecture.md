@@ -24,7 +24,7 @@
 
 Accept: simple deployment, accessible numerical code, one collector thread, durable audit journal, no cloud infrastructure or credential-sharing surface. Reject for now: distributed Kafka, Redis, Angular shell, microservices, vector database, multi-agent orchestration. They add operational complexity before there is a tested data requirement.
 
-Trade-off: synchronous per-event writes and small dashboard snapshots are clear but not a proven low-latency/high-throughput architecture. Benchmark real receipt age, processing cost, disk use; if warranted add bounded capture queues, batch transactions and backpressure, recording loss or shutdown instead of quietly dropping data.
+Trade-off: one synchronous collector and small dashboard snapshots remain simple, but not a proven low-latency/high-throughput architecture. See ADR-006 for bounded batch transactions; measure actual receipt age, processing cost and disk use before considering more infrastructure.
 
 ## ADR-002: tick capture, minute-bar detection
 
@@ -58,3 +58,15 @@ No brokerage API actions, account permissions expansion, or automatic orders in 
 ## ADR-005: interactive local research app (v0.3)
 
 The dashboard now offers explicit start/stop controls, settings for a new immutable run, a historical-run evaluator and an append-only notebook. Keep credential entry in the local .env file, not the browser or API. Reject cross-origin and non-loopback Host requests. The program starts disconnected unless --connect is explicitly requested. All prior captures and notes remain in SQLite. This remains a single-user local tool; do not expose it on a public interface without a deliberate production security architecture.
+
+
+## ADR-006: one subscription, bounded durable ingestion
+
+- Reuse one Alpaca connection across all configured symbols; no remote API calls from the browser, research layer or numerical detector. Subscribe to minute bars and revisions; trades are optional, on by default for latency research. Never silently switch feed or mode within a run.
+- Each received WebSocket message has one local receipt timestamp. Parse and write in order, with at most 128 observations per SQLite transaction, preserving each raw event and its pulse relationship. No waiting for a future message to fill a batch. Snapshot readers cannot publish a partly committed batch.
+- The WebSocket has bounded receive buffering (16 frames, 1 MiB maximum message size); when local processing is slower than arrival, TCP/library backpressure may increase delivery age or cause disconnects. Provider slow-client error 407 stops the stream, with an explicit instruction to narrow the watchlist or use bars-only capture. Connection-limit errors do not retry in a loop. Unobserved upstream losses cannot be counted or reconstructed from this stream.
+- Storage failure rolls back the active batch and stops capture. Clear the potentially uncommitted active views; completed transactions remain available in Research. Global persisted counts reflect only successfully committed batches.
+- Report batch processing and SQLite write/commit p50/p95/p99, plus events per commit. Trade/bar delivery age is not pure network latency. Browser reads already-collected in-memory snapshots sequentially at most once per second, pausing while hidden. Retrospective evaluation is on-demand against the local journal.
+- Reject adding background queues, remote caches, extra feeds, or LLM calls until measured data suggests a need. These do not guarantee throughput and can introduce additional delays. A real market session is necessary to calibrate or revise limits.
+
+Provider protocol references: [streaming market data](https://docs.alpaca.markets/us/docs/streaming-market-data), [real-time stock data](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data).

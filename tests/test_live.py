@@ -1,13 +1,15 @@
 """Protocol fixtures are unit-test inputs, never app data."""
 from datetime import datetime, timedelta, timezone
 import json
+import sqlite3
+from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
 
 from mpi.config import Settings
 from mpi.engine import Config
-from mpi.live import Collector, epoch_ns, percentiles
+from mpi.live import Collector, MAX_BATCH_EVENTS, epoch_ns, percentiles
 from mpi.provider import AlpacaStream, ProviderRejected
 from mpi.research import evaluate
 
@@ -114,6 +116,61 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(sends[0]["action"],"auth")
         self.assertEqual(sends[1]["bars"],["NVDA"])
         self.assertEqual(self.c.snapshot()["counts"]["observations"],1)
+
+    def test_batched_capture_preserves_order_and_receipt(self):
+        receipt = epoch_ns(self.start) + 50_000_000
+        messages = [{"T":"t","S":"NVDA","t":self.start.isoformat(),"p":100,"s":1,"i":i}
+                    for i in range(MAX_BATCH_EVENTS + 3)]
+        trace = []
+        self.c.journal.db.set_trace_callback(trace.append)
+        self.c.ingest_batch(messages, receipt)
+        rows = self.c.journal.db.execute("select received_ns,raw_json from observations order by id").fetchall()
+        self.assertEqual([json.loads(row[1])["i"] for row in rows], list(range(len(messages))))
+        self.assertEqual({r[0] for r in rows}, {receipt})
+        self.assertEqual(trace.count("COMMIT"), 2)
+        snapshot = self.c.snapshot()
+        self.assertEqual(snapshot["counts"]["observations"], len(messages))
+        self.assertEqual(snapshot["counts"]["committed_batches"], 2)
+        self.assertEqual(snapshot["commit_ms"]["n"], 2)
+
+    def test_batch_storage_failure_rolls_back_and_halts(self):
+        receipt = epoch_ns(self.start) + 50_000_000
+        trade = {"T":"t","S":"NVDA","t":self.start.isoformat(),"p":100,"s":1}
+        self.c.ingest(trade, receipt)
+        self.c.journal.db.execute("CREATE TRIGGER reject_batch BEFORE INSERT ON observations WHEN NEW.raw_json LIKE '%bad_fixture%' BEGIN SELECT RAISE(ABORT, 'test write failure'); END")
+        with self.assertRaises(sqlite3.Error):
+            self.c.ingest_batch([trade, {**trade, "fixture":"bad_fixture"}], receipt)
+        self.assertEqual(self.c.journal.db.execute("select count(*) from observations").fetchone()[0], 1)
+        snapshot = self.c.snapshot()
+        self.assertEqual(snapshot["counts"]["observations"], 1)
+        self.assertEqual(snapshot["phase"], "storage_error")
+        self.assertIsNone(snapshot["symbols"][0]["trade"])
+        with self.assertRaises(sqlite3.Error):
+            self.c.ingest(trade, receipt)
+
+    def test_bars_only_subscription(self):
+        stream = AlpacaStream(replace(self.settings, capture_trades=False), self.c)
+        frames = [
+            [{"T":"success","msg":"connected"}],
+            [{"T":"success","msg":"authenticated"}],
+            [{"T":"subscription","trades":[],"bars":["NVDA"],"updatedBars":["NVDA"]}],
+        ]
+        sends = []
+        class WS:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def send(self, msg): sends.append(json.loads(msg))
+            def recv(self, timeout):
+                result = frames.pop(0)
+                if not frames: stream.stop.set()
+                return json.dumps(result)
+        stream._session(lambda *args, **kwargs: WS())
+        self.assertEqual(sends[-1], {"action":"subscribe","bars":["NVDA"],"updatedBars":["NVDA"]})
+        self.assertNotIn("trades,", self.c.snapshot()["detail"])
+
+    def test_provider_backpressure_error(self):
+        with self.assertRaisesRegex(ProviderRejected, "slow client"):
+            AlpacaStream._check_error([{"T":"error","code":407,"msg":"sensitive"}])
 
     def test_rejection_redacts_message(self):
         with self.assertRaises(ProviderRejected) as e:

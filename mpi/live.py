@@ -4,6 +4,7 @@ from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 import json
 import math
+import sqlite3
 import threading
 import time
 import uuid
@@ -14,6 +15,7 @@ from .engine import features, detect_pulses
 from .journal import Journal
 
 UTC = timezone.utc
+MAX_BATCH_EVENTS = 128
 
 
 def parse_timestamp(value: str) -> datetime:
@@ -73,25 +75,63 @@ class Collector:
         self.detail = "Not connected. No fabricated prices are displayed."
         self.last_received_ns = None
         self.processing = deque(maxlen=2000)
+        self.commit_ms = deque(maxlen=2000)
+        self.failed = False
         self.counts = Counter()
         self.journal.begin(self.run_id, self.started_ns, {
             "symbols": settings.symbols, "provider": "alpaca", "feed": settings.feed,
             "pulse": asdict(settings.pulse), "bar_max_age_ms": settings.bar_max_age_ms,
-            "clock_skew_ms": settings.clock_skew_ms
+            "clock_skew_ms": settings.clock_skew_ms, "capture_trades": settings.capture_trades,
+            "max_batch_events": MAX_BATCH_EVENTS
         })
 
     def status(self, phase, detail):
         with self.lock:
-            self.phase, self.detail = phase, detail
+            if not self.failed:
+                self.phase, self.detail = phase, detail
 
     def ingest(self, raw: dict, received_ns: int | None = None) -> None:
-        """Receive one provider event. Persist even excluded observations.
-        
-        Exchange timestamps for minute bars mark the beginning of the minute;
-        measure delivery age from bar END, not the beginning.
+        """Compatibility entry point for a single observation."""
+        self.ingest_batch([raw], received_ns)
+
+    def ingest_batch(self, messages: list[dict], received_ns: int | None = None) -> None:
+        """Consume one received frame in bounded transactions, preserving event order and receipt time.
+
+        No timer or artificial wait: commit each available chunk before reading the
+        next frame. Never publish a snapshot of a partially committed chunk.
         """
         received_ns = time.time_ns() if received_ns is None else received_ns
-        started = time.perf_counter_ns()
+        for start in range(0, len(messages), MAX_BATCH_EVENTS):
+            with self.lock:
+                if self.failed:
+                    raise sqlite3.OperationalError("Capture has failed; start a new run.")
+                started = time.perf_counter_ns()
+                committed_counts = self.counts.copy()
+                committed_receipt = self.last_received_ns
+                records = []
+                try:
+                    for raw in messages[start:start + MAX_BATCH_EVENTS]:
+                        self._ingest(raw, received_ns, records)
+                    if not records:
+                        continue
+                    commit_started = time.perf_counter_ns()
+                    self.journal.record_batch(records)
+                except Exception as exc:
+                    # The DB rolls back a failed chunk; invalidate mutable live views
+                    # rather than presenting any uncommitted prices/pulses as durable.
+                    self.failed = True
+                    self.counts = committed_counts
+                    self.last_received_ns = committed_receipt
+                    self.states = {symbol: SymbolState() for symbol in self.settings.symbols}
+                    self.phase = "storage_error" if isinstance(exc, sqlite3.Error) else "capture_error"
+                    self.detail = "Capture halted; active views cleared after a failed batch. Read committed history in Research."
+                    raise
+                self.commit_ms.append((time.perf_counter_ns() - commit_started) / 1e6)
+                self.processing.append((time.perf_counter_ns() - started) / 1e6)
+                self.counts["committed_batches"] += 1
+
+    def _ingest(self, raw, received_ns, records):
+        """Normalize one observed event, staging its journal record."""
         kind = str(raw.get("T", "unknown"))
         symbol = str(raw.get("S", ""))
         if symbol not in self.states:
@@ -155,14 +195,12 @@ class Collector:
                 disposition = "invalid"
             state.counts[disposition] += 1
             self.counts[disposition] += 1
-            # A storage error must stop ingestion instead of pretending events are durable.
-            self.journal.record(self.run_id, received_ns, kind, symbol, timestamp, age, disposition,
-                                raw, pulse, time.time_ns() if pulse else None)
+            records.append((self.run_id, received_ns, kind, symbol, timestamp, age, disposition,
+                            raw, pulse, time.time_ns() if pulse else None))
             self.counts["observations"] += 1
             if pulse is not None:
                 state.pulses.appendleft(pulse)
                 self.counts["confirmed_pulses"] += 1
-            self.processing.append((time.perf_counter_ns()-started)/1e6)
 
     def snapshot(self):
         with self.lock:
@@ -181,7 +219,8 @@ class Collector:
                     "coverage":"Single IEX exchange" if self.settings.feed == "iex" else "Consolidated SIP feed",
                     "run_id":self.run_id,"started":iso_ns(self.started_ns),"server_time":iso_ns(now),
                     "phase":phase,"detail":self.detail,"last_received":iso_ns(self.last_received_ns),"quiet_ms":quiet_ms,
-                    "processing_ms":percentiles(self.processing),"counts":dict(self.counts),
+                    "processing_ms":percentiles(self.processing),"commit_ms":percentiles(self.commit_ms),
+                    "capture_trades":self.settings.capture_trades,"counts":dict(self.counts),
                     "config":asdict(self.settings.pulse),"symbols":symbols}
 
     def close(self):
