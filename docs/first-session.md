@@ -1,0 +1,27 @@
+# First live-session checklist
+
+## Before connecting
+
+- [ ] Create/activate virtual environment and install requirements.
+- [ ] Obtain legitimate market-data credentials; place in local .env.
+- [ ] Confirm provider feed entitlement; IEX is one exchange, never advertise it as consolidated.
+- [ ] Synchronize laptop clock and use a stable network; note actual connection type.
+- [ ] Run unit tests. Start the dashboard.
+- [ ] Check that feed status moves from connecting to subscribed/quiet/streaming or shows an actionable error. Verify expected actual exchange timestamps and price fields.
+- [ ] Do not fabricate observations if no data arrives.
+
+## During capture
+
+- [ ] Record provider/feed, actual run ID, watchlist and configuration.
+- [ ] Inspect per-symbol trade/bar age P50/P95/P99 vs local processing P95.
+- [ ] Watch for exclusions, silence, gaps, corrections and disk usage.
+- [ ] Note a specific unusual pulse and hypothesize why; do not change parameter settings based on a single result.
+- [ ] Keep the app research-only. No automatic orders.
+
+## After the session
+
+- [ ] Stop via Ctrl+C and retain the local database securely under applicable feed licensing terms.
+- [ ] Run `python -m mpi.research --symbol NVDA --output exports/nvda-research.json`.
+- [ ] Inspect coverage and counts; missing labels are null, not zero.
+- [ ] Discuss what was observable vs assumed. Document which hypotheses held up, which failed, and proposed next experiment.
+- [ ] Evaluate throughput before deciding whether to add async batching, SSE, Angular or further services.

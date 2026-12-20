@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market Pulse Intelligence</title><link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="brand"><div class="mark" aria-hidden="true">∿</div><div><strong>Market Pulse Intelligence</strong><span>Live research workbench</span></div></div><div class="tag">Research only · v0.2</div></header>
+<main>
+<section class="intro"><div><div class="eyebrow">Market laboratory</div><h1>Live pulse monitor</h1><p id="coverage">Awaiting local API…</p></div><div class="status" id="phase" role="status">Connecting to local API</div></section>
+<div class="notice" id="detail" aria-live="polite">No prices until actual market events arrive.</div>
+<section class="cards" aria-label="Capture health">
+<article><span>Market events captured</span><strong id="captured">—</strong><small id="last-receipt">Last receipt —</small></article>
+<article><span>Collector processing P95</span><strong id="processing">—</strong><small>Includes database write</small></article>
+<article><span>Bar exclusions</span><strong id="excluded">—</strong><small>Stale, duplicate, invalid, clock-skew</small></article>
+<article><span>Confirmed pulses</span><strong id="pulse-count">—</strong><small>Heuristic observations, not trade signals</small></article>
+</section>
+<div class="columns">
+<section class="maincol">
+<div class="panel"><div class="paneltop"><div><h2>Watchlist</h2><p>Last observed trade and per-feed delivery statistics</p></div></div>
+<div class="scroll"><table><thead><tr><th>Symbol</th><th>Last trade</th><th>Trade age P50</th><th>P95</th><th>Bar age P95</th><th>Pulse score</th></tr></thead><tbody id="watchlist"><tr><td colspan="6">Awaiting connection…</td></tr></tbody></table></div></div>
+<div class="panel"><div class="paneltop"><div><h2>Observed price</h2><p>Accepted one-minute closing prices · latest contiguous segment</p></div><label>Symbol <select id="symbol" aria-label="Chart symbol"></select></label></div><canvas id="price" aria-label="Observed closing prices" role="img"></canvas><div id="price-info" class="footnote">No accepted bars yet.</div></div>
+<div class="panel"><div class="paneltop"><div><h2>Normalized impulse strength</h2><p>Filtered return divided by prior rolling RMS</p></div><span class="key">Dashed lines: thresholds</span></div><canvas id="strength" aria-label="Observed pulse scores" role="img"></canvas><div id="warmup" class="footnote">Waiting for contiguous observations.</div></div>
+<div class="panel"><div class="paneltop"><div><h2>Confirmed pulse events</h2><p>Saved at confirmation using the information available at that time.</p></div></div><div class="scroll"><table><thead><tr><th>Time (UTC)</th><th>Symbol</th><th>Direction</th><th>Shape</th><th>Strength</th><th>Delivery age</th></tr></thead><tbody id="pulses"><tr><td colspan="6">No pulse events yet.</td></tr></tbody></table></div></div>
+</section>
+<aside class="sidecol">
+<div class="panel settings"><h2>Capture session</h2><dl><dt>Feed</dt><dd id="feed">—</dd><dt>Filter span</dt><dd id="span">—</dd><dt>Prior noise window</dt><dd id="lookback">—</dd><dt>Threshold</dt><dd id="threshold">—</dd><dt>Confirmation</dt><dd id="confirmation">—</dd></dl><p>Configure these values in your local .env file and restart. Never enter credentials into the dashboard.</p></div>
+<div class="panel settings"><h2>Research safeguards</h2><ul><li>Actual provider observations only</li><li>Missing bars break the signal window</li><li>Late bar revisions are recorded, not retroactively substituted</li><li>Pulse labels are provisional heuristics</li><li>No order placement or broker execution</li></ul></div>
+<div class="panel settings"><h2>Latency definitions</h2><dl class="definitions"><dt>Trade age</dt><dd>Local receipt − provider event timestamp</dd><dt>Bar age</dt><dd>Local receipt − end of minute</dd><dt>Processing</dt><dd>Collector handling and database commit</dd></dl><p>Clock synchronization and feed coverage affect these measurements. They are not pure network latency.</p></div>
+</aside>
+</div>
+</main>
+<footer>Market Pulse Intelligence · Local WebSocket research capture · No fictitious quotes or automatic trading</footer>
+</body>
+</html>
