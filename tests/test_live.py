@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from mpi.config import Settings
 from mpi.engine import Config
@@ -79,6 +80,9 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(event["symbol"],"NVDA")
         self.assertEqual(event["direction"],1)
         self.assertNotIn("outcomes",event)
+        self.assertEqual(event["hypotheses"]["version"],"intraday-v1")
+        self.assertEqual(event["hypotheses"]["directions"]["continuation"],event["direction"])
+        self.assertEqual(event["hypotheses"]["directions"]["reversal"],-event["direction"])
         self.assertEqual(self.c.snapshot()["counts"]["confirmed_pulses"],1)
 
     def test_no_credentials(self):
@@ -193,3 +197,19 @@ class CaptureTests(unittest.TestCase):
         self.assertAlmostEqual(e["outcomes"]["5"]["raw_log_return_bps"],(log(120)-log(105))*10000)
         self.assertIsNone(e["outcomes"]["15"])
         self.assertEqual(result["summary"][0]["usable"],1)
+
+    def test_live_frozen_hypotheses_to_intraday_evaluation(self):
+        for i in range(17):
+            ts=self.start+timedelta(minutes=i)
+            receipt=epoch_ns(ts+timedelta(minutes=1))+100_000_000
+            price=100 if i<8 else 101 if i==8 else 104 if i==9 else 104+i
+            raw={"T":"b","S":"NVDA","t":ts.isoformat(),"c":price,"v":1000,"h":price+0.5,"l":price-0.5}
+            with patch("mpi.live.time.time_ns", return_value=receipt+1_000_000):
+                self.c.ingest(raw, receipt)
+        study=evaluate(self.settings.database,"NVDA",self.c.run_id)
+        self.assertGreater(study["intraday"]["registered_events"],0)
+        first=study["events"][0]["intraday"]
+        self.assertEqual(first["status"],"reference_observed")
+        self.assertIsNotNone(first["labels"]["5"]["range"])
+        self.assertGreater(study["intraday"]["summary"][0]["matched"],0)
+        self.assertIsNone(first["labels"]["close"])

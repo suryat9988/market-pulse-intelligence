@@ -27,7 +27,7 @@ Open http://127.0.0.1:8000. In **Settings**, choose symbols, feed, capture detai
 
 - **Monitor:** observed trade prices, selectable symbol and time window, real bar closes, normalized pulse scores, pulse confirmations and data integrity.
 - **Latency:** per-symbol trade and bar delivery-age percentiles, processing latency and quality counters.
-- **Research:** select an actual captured run and evaluate available 5/15/30/60-bar forward outcomes, export JSON and append research notes to your local journal. Stop capture to generate a factual session review and accept, correct or defer it; adaptive changes remain locked.
+- **Research:** select an actual captured run and evaluate available 5/15/30/60-bar forward outcomes, compare preregistered continuation/reversal/momentum hypotheses and observed intraday price excursions, export JSON and append research notes to your local journal. Stop capture to generate a factual session review and accept, correct or defer it; adaptive changes remain locked.
 - **Settings:** control an explicit capture session and pre-register watchlist, feed and numerical parameters. Stop a capture before starting another one. New sessions preserve earlier recorded runs; credentials must be configured locally.
 
 The UI is loopback-only and does not send or expose credentials. The application rejects unexpected host and cross-origin requests. It has no brokerage or order API.
@@ -62,7 +62,7 @@ python -m mpi.research --symbol NVDA --output exports/nvda-research.json
 python -m unittest discover -s tests -v
 ```
 
-The research command uses the persisted *as-observed* bars and previously issued pulse records. The next accepted bar close is a reference price, not a claimed fill. Outcomes 5, 15, 30, and 60 bars after that reference become null if insufficient data or a gap exists. Statistics are descriptive, not a probability forecast or strategy backtest.
+The research command uses the persisted *as-observed* bars and previously issued pulse records. The next accepted bar close is a reference price, not a claimed fill. Outcomes 5, 15, 30, and 60 bars after that reference become null if insufficient data or a gap exists. Statistics are descriptive, not a probability forecast or strategy backtest. The intraday study compares frozen hypotheses on the same decisive outcomes and measures observed high/low excursions. Its 16:00 ET endpoint is not verified against an exchange calendar; no predicted price target or direction probability is produced.
 
 ## Project structure
 

@@ -37,6 +37,7 @@ def generate_review(path, run_id, final_phase):
             "observations": observed, "accepted_bars": accepted, "dispositions": counts,
             "pulses": pulse_count,
             "outcomes": [{**s, "missing": pulse_count - s["usable"]} for s in study["summary"]],
+            "intraday": study["intraday"],
             "interpretation": (
                 "No committed observations. No market behavior can be assessed." if not observed else
                 "No accepted minute bars. No pulse conclusions can be drawn." if not accepted else
@@ -45,7 +46,7 @@ def generate_review(path, run_id, final_phase):
             ),
             "limitations": [
                 "Provider coverage, disconnects and missing observations can limit inference.",
-                "No matched baseline, independent validation or calibrated probability has been established.",
+                "A matched descriptive baseline is not independent validation; no calibrated probability has been established.",
                 "Forward windows may overlap. This review does not establish market causation or a predictive edge.",
             ],
             "knowledge_status": "tentative_observation_only",

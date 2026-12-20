@@ -35,3 +35,19 @@ Later research: matched filters, causal/delayed wavelets, adaptive/Kalman filter
 - Observed outcomes:
 - What did we learn; what failed?
 - Decision: retain/change/reject hypothesis (and why):
+
+
+## Experiment 001 — intraday direction and extent (preregistered v1)
+
+User objective: understand direction from an observed intraday pulse to later time points, especially the standard 16:00 ET endpoint, and the size of the further movement. Do not confuse direction from an observed signal with open-to-close direction or predict the whole day's high/low before observing it.
+
+**Competing hypotheses, frozen in each new pulse record at confirmation:**
+1. Continuation: future direction matches the signed filtered pulse.
+2. Reversal: future direction opposes the pulse.
+3. Raw momentum: future direction matches last span-bar closing-price change. Flat or insufficient history means abstain. Compare all three on the same non-flat, fully labeled pulse events where all made a directional call. Continuation/reversal are complementary, not independent predictors.
+
+**Direction labels:** reference is next contiguous accepted minute-bar close, strictly after the recorded detection time; evaluate reference-to-exit log return at 5, 15, 30, 60 minutes and the 15:59 bar's close (16:00 ET). A window must be contiguous and within the same weekday 09:30–16:00 America/New_York wall-clock window; missing reference, late detection, early interruption, insufficient bars, or midnight/session crossing results in unknown. The wall-clock endpoint is NOT an exchange-calendar-verified close; early closes and extended-hours observations need an authoritative calendar before a production session forecast. Flat outcomes are reported separately. The reference is not an executable fill.
+
+**Extent labels:** realized maximum upside and downside from the reference close through the same future interval, from accepted provider highs/lows AFTER the reference bar, including the reference in the extrema. If any future high/low is missing or inconsistent, range is null; direction may remain usable. Do not infer ordering of touches within a bar. Report sample count, median observed excursions in log basis points, and individual reference/range prices in JSON. These are historical descriptive measurements, NOT intraday price targets.
+
+**Validation:** report registered, missing, flat, matched and range counts. No retrospective guesses on older pulses lacking a frozen version. No learned probabilities or predicted range yet. The first live day is data collection, with no edge claimed; develop time-of-day and regime-conditioned direction/range distributions only after collecting several independent sessions, pre-registering a held-out comparison and defining evidence and uncertainty criteria. Never optimize on the target day's future observations. Any changed rule needs the supervised adaptation gate.

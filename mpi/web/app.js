@@ -174,8 +174,8 @@ function updateResearchSymbols(){
   const s=$("study-symbol"),previous=s.value,run=runs.find(r=>r.run_id===$("run-select").value);
   s.replaceChildren(option("All symbols",""));for(const symbol of run?.symbols||[])s.append(option(symbol,symbol));if(run?.symbols.includes(previous))s.value=previous;
 }
-$("run-select").addEventListener("change",()=>{updateResearchSymbols();studyResult=null;$("export-study").disabled=true;$("study-status").textContent="Select Evaluate run.";$("study-metrics").replaceChildren();$("study-table-wrap").hidden=true;refreshReview();});
-$("study-symbol").addEventListener("change",()=>{studyResult=null;$("export-study").disabled=true;$("study-metrics").replaceChildren();$("study-table-wrap").hidden=true;$("study-status").textContent="Select Evaluate run.";});
+$("run-select").addEventListener("change",()=>{updateResearchSymbols();studyResult=null;$("hypothesis-table-wrap").hidden=true;$("hypothesis-status").textContent="Evaluate the selected run.";$("export-study").disabled=true;$("study-status").textContent="Select Evaluate run.";$("study-metrics").replaceChildren();$("study-table-wrap").hidden=true;refreshReview();});
+$("study-symbol").addEventListener("change",()=>{studyResult=null;$("hypothesis-table-wrap").hidden=true;$("hypothesis-status").textContent="Evaluate the selected run.";$("export-study").disabled=true;$("study-metrics").replaceChildren();$("study-table-wrap").hidden=true;$("study-status").textContent="Select Evaluate run.";});
 async function refreshResearch(){
   $("refresh-runs").disabled=true;
   try{
@@ -210,6 +210,7 @@ function renderReview(data,run){
   const rows=[["Final capture status",r.final_phase.replaceAll("_"," ")],["Committed observations",num(r.observations)],["Accepted bars",num(r.accepted_bars)],["Confirmed pulses",num(r.pulses)],
     ...quality.map(([key,value])=>[key.replaceAll("_"," "),num(value)]),
     ...r.outcomes.map(o=>[o.horizon_bars+"m forward windows",num(o.usable)+" usable / "+num(o.missing)+" missing"])];
+  if(r.intraday){const end=r.intraday.summary.find(h=>h.horizon==="close");rows.push(["16:00 ET matched outcomes",num(end.matched)+" / "+num(end.registered)],["16:00 ET range samples",num(end.range_samples)]);}
   for(const [label,value] of rows){const item=el("div",undefined,"quality-item");item.append(el("span",label),el("strong",value));facts.append(item);}
   $("review-interpretation").textContent=r.interpretation;
   $("review-limitations").replaceChildren(...r.limitations.map(v=>el("li",v)));
@@ -251,6 +252,14 @@ $("study-form").addEventListener("submit",async e=>{
   }catch(err){$("study-status").textContent=err.message;}finally{$("study-button").disabled=false;}
 });
 function renderStudy(data){
+  const intraday=data.intraday;
+  $("hypothesis-table-wrap").hidden=!intraday?.registered_events;
+  $("hypothesis-status").textContent=intraday?.registered_events?num(intraday.registered_events)+" frozen pulse events; "+num(intraday.unregistered_events)+" not registered. Missing or flat outcomes and abstentions are excluded from matched scores.":"No registered hypotheses in this capture yet. Insufficient evidence.";
+  const hbody=$("hypothesis-rows");hbody.replaceChildren();
+  if(intraday)for(const h of intraday.summary){
+    const accuracy=model=>h.models[model].accuracy===null?"—":fmt(100*h.models[model].accuracy,1)+"%";
+    appendRow(hbody,[h.horizon==="close"?"16:00 ET":h.horizon+"m",num(h.matched)+" / "+num(h.registered),accuracy("continuation"),accuracy("reversal"),accuracy("raw_momentum"),num(h.range_samples),fmt(h.median_observed_downside_bps,1),fmt(h.median_observed_upside_bps,1)]);
+  }
   $("study-status").textContent=data.events.length?data.events.length+" recorded detection(s); missing forward windows shown as —.":"No recorded pulse events in this run. Capture a qualifying real impulse first.";
   const metrics=$("study-metrics");metrics.replaceChildren();
   for(const s of data.summary){const card=el("article",undefined,"metric");card.append(el("span",s.horizon_bars+"m mean directional"),el("strong",s.mean_directional_bps===null?"—":fmt(s.mean_directional_bps)+" bp",tone(s.mean_directional_bps)),el("small",num(s.usable)+" usable observation(s)"));metrics.append(card);}

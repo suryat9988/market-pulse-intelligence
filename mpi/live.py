@@ -13,6 +13,7 @@ from .config import Settings
 from .data import Bar
 from .engine import features, detect_pulses
 from .journal import Journal
+from .hypotheses import VERSION as HYPOTHESIS_VERSION, freeze_predictions
 
 UTC = timezone.utc
 MAX_BATCH_EVENTS = 128
@@ -82,7 +83,7 @@ class Collector:
             "symbols": settings.symbols, "provider": "alpaca", "feed": settings.feed,
             "pulse": asdict(settings.pulse), "bar_max_age_ms": settings.bar_max_age_ms,
             "clock_skew_ms": settings.clock_skew_ms, "capture_trades": settings.capture_trades,
-            "max_batch_events": MAX_BATCH_EVENTS
+            "max_batch_events": MAX_BATCH_EVENTS, "hypothesis_version": HYPOTHESIS_VERSION
         })
 
     def status(self, phase, detail):
@@ -187,7 +188,8 @@ class Collector:
                                 if events and events[-1]["index"] == len(state.rows)-1:
                                     pulse = {**events[-1], "symbol": symbol, "segment": state.segment, "bar_end": reference.isoformat(),
                                              "received": iso_ns(received_ns), "delivery_age_ms": age, "config": asdict(self.settings.pulse),
-                                             "detected_at": iso_ns(time.time_ns())}
+                                             "detected_at": iso_ns(time.time_ns()),
+                                             "hypotheses": freeze_predictions(state.bars, events[-1]["direction"], self.settings.pulse.span)}
                             state.last_bar = {"time": timestamp, "close": bar.close, "volume": bar.volume,
                                               "age_ms": age, "received": iso_ns(received_ns)}
                             disposition = "accepted_bar"

@@ -11,6 +11,7 @@ from statistics import fmean
 from .config import Settings
 from .live import parse_timestamp
 from .engine import HORIZONS
+from .hypotheses import bar_extremes, label_event, summarize
 
 
 def evaluate(path: Path, symbol: str | None = None, run_id: str | None = None) -> dict:
@@ -41,7 +42,9 @@ def evaluate(path: Path, symbol: str | None = None, run_id: str | None = None) -
                 segment = series[-1]["segment"]
                 length = series[-1]["segment_length"]+1
             by_id[obs_id] = (key,len(series))
-            series.append({"time":ts,"close":float(raw["c"]),"segment":segment,"segment_length":length})
+            close = float(raw["c"])
+            low, high = bar_extremes(raw, close)
+            series.append({"time":ts,"close":close,"low":low,"high":high,"segment":segment,"segment_length":length})
         events = []
         pulse_filters = []
         pulse_args = []
@@ -69,12 +72,13 @@ def evaluate(path: Path, symbol: str | None = None, run_id: str | None = None) -
                                                 "exit_bar_start":series[exit_]["time"].isoformat(),
                                                 "raw_log_return_bps":raw_bps,
                                                 "directional_log_return_bps":e["direction"]*raw_bps}
+            pulse["intraday"] = label_event(series, i, e)
             events.append(pulse)
         summary=[]
         for h in HORIZONS:
             vals=[e["outcomes"][str(h)]["directional_log_return_bps"] for e in events if e["outcomes"][str(h)] is not None]
             summary.append({"horizon_bars":h,"usable":len(vals),"mean_directional_bps":fmean(vals) if vals else None})
-        return {"source":"Recorded accepted observations (as observed, not revised)","events":events,"summary":summary,
+        return {"source":"Recorded accepted observations (as observed, not revised)","events":events,"summary":summary,"intraday":summarize(events),
                 "note":"Reference is next accepted bar close. No actual fills; overlapping samples; not an investment or strategy performance estimate."}
     finally:
         db.close()
