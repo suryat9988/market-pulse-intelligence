@@ -48,6 +48,11 @@ class Journal:
 
     def begin(self, run_id, started_ns, settings):
         with self.db:
+            # Serialize check and insert so two asset processes cannot share a journal.
+            self.db.execute("BEGIN IMMEDIATE")
+            assets={json.loads(row[0]).get("asset","equity") for row in self.db.execute("SELECT settings_json FROM runs")}
+            if assets and assets!={settings.get("asset","equity")}:
+                raise ValueError("Asset journal mismatch. Use separate equity and crypto databases.")
             self.db.execute("INSERT INTO runs VALUES(?,?,?)",
                             (run_id, started_ns, json.dumps(settings, allow_nan=False)))
 

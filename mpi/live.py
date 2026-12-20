@@ -14,6 +14,7 @@ from .data import Bar
 from .engine import features, detect_pulses
 from .journal import Journal
 from .hypotheses import VERSION as HYPOTHESIS_VERSION, freeze_predictions
+from . import crypto_engine
 
 UTC = timezone.utc
 MAX_BATCH_EVENTS = 128
@@ -79,12 +80,16 @@ class Collector:
         self.commit_ms = deque(maxlen=2000)
         self.failed = False
         self.counts = Counter()
-        self.journal.begin(self.run_id, self.started_ns, {
-            "symbols": settings.symbols, "provider": "alpaca", "feed": settings.feed,
+        try:
+            self.journal.begin(self.run_id, self.started_ns, {
+            "symbols": settings.symbols, "provider": "alpaca", "feed": settings.feed, "asset":settings.asset,
             "pulse": asdict(settings.pulse), "bar_max_age_ms": settings.bar_max_age_ms,
             "clock_skew_ms": settings.clock_skew_ms, "capture_trades": settings.capture_trades,
-            "max_batch_events": MAX_BATCH_EVENTS, "hypothesis_version": HYPOTHESIS_VERSION
-        })
+            "max_batch_events": MAX_BATCH_EVENTS, "hypothesis_version": crypto_engine.VERSION if settings.asset=="crypto" else HYPOTHESIS_VERSION
+            })
+        except Exception:
+            self.journal.close()
+            raise
 
     def status(self, phase, detail):
         with self.lock:
@@ -183,13 +188,16 @@ class Collector:
                             state.seen_bar = ts
                             state.bars.append(bar)
                             if len(state.bars) >= 2:
-                                state.rows = features(state.bars, self.settings.pulse)
-                                events = detect_pulses(state.rows, self.settings.pulse)
+                                if self.settings.asset=="crypto":
+                                    state.rows, events = crypto_engine.analyze_prefix(state.bars,self.settings.pulse)
+                                else:
+                                    state.rows = features(state.bars, self.settings.pulse)
+                                    events = detect_pulses(state.rows, self.settings.pulse)
                                 if events and events[-1]["index"] == len(state.rows)-1:
                                     pulse = {**events[-1], "symbol": symbol, "segment": state.segment, "bar_end": reference.isoformat(),
                                              "received": iso_ns(received_ns), "delivery_age_ms": age, "config": asdict(self.settings.pulse),
                                              "detected_at": iso_ns(time.time_ns()),
-                                             "hypotheses": freeze_predictions(state.bars, events[-1]["direction"], self.settings.pulse.span)}
+                                             "hypotheses": (crypto_engine.freeze_predictions if self.settings.asset=="crypto" else freeze_predictions)(state.bars, events[-1]["direction"], self.settings.pulse.span)}
                             state.last_bar = {"time": timestamp, "close": bar.close, "volume": bar.volume,
                                               "age_ms": age, "received": iso_ns(received_ns)}
                             disposition = "accepted_bar"
@@ -208,7 +216,8 @@ class Collector:
         with self.lock:
             now = time.time_ns()
             quiet_ms = (now-self.last_received_ns)/1e6 if self.last_received_ns else None
-            phase = "quiet" if self.phase == "streaming" and (quiet_ms is None or quiet_ms > 30_000) else self.phase
+            quiet_limit = 30_000 if self.settings.capture_trades else 90_000
+            phase = "quiet" if self.phase == "streaming" and (quiet_ms is None or quiet_ms > quiet_limit) else self.phase
             symbols = []
             for symbol, state in self.states.items():
                 symbols.append({"symbol": symbol, "trade": state.last_trade, "bar": state.last_bar,
@@ -218,7 +227,7 @@ class Collector:
                                 "rows": state.rows[-240:], "pulses": list(state.pulses),
                                 "latest_score": state.rows[-1]["score"] if state.rows else None})
             return {"version":"0.3.0","provider":"Alpaca","feed":self.settings.feed,
-                    "coverage":"Single IEX exchange" if self.settings.feed == "iex" else "Consolidated SIP feed",
+                    "asset":self.settings.asset, "coverage":"Alpaca US crypto feed (bars may include quote midpoints)" if self.settings.asset=="crypto" else "Single IEX exchange" if self.settings.feed == "iex" else "Consolidated SIP feed",
                     "run_id":self.run_id,"started":iso_ns(self.started_ns),"server_time":iso_ns(now),
                     "phase":phase,"detail":self.detail,"last_received":iso_ns(self.last_received_ns),"quiet_ms":quiet_ms,
                     "processing_ms":percentiles(self.processing),"commit_ms":percentiles(self.commit_ms),

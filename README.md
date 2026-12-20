@@ -34,6 +34,16 @@ The UI is loopback-only and does not send or expose credentials. The application
 
 Use the Stop capture button to end a run while keeping the workspace open; Ctrl+C stops the local server. Your capture journal is local, in `data/mpi.sqlite3`. Monitor disk space. Incoming WebSocket frames are written in transactions of up to 128 events. No independent per-symbol API polling, artificial batch timer, or unbounded app queue. Bars-only capture reduces traffic when tick delivery measurements are not needed; the default keeps trades for latency research.
 
+## Crypto: independent Bitcoin workspace
+
+With the same local Alpaca market-data credentials configured (provider entitlement required), start the distinct crypto process:
+
+```sh
+python -m mpi --asset crypto
+```
+
+Open http://127.0.0.1:8001, select **BTC/USD** in Settings and start capture. The existing equity process remains `python -m mpi` at port 8000. Start just one feed initially to avoid consuming unnecessary connections. Crypto uses Alpaca's dedicated US crypto WebSocket and its own SQLite journal `data/mpi-crypto.sqlite3`; equity stays in `data/mpi.sqlite3`. A guard rejects mixed-asset journals. Crypto config is under `MPI_CRYPTO_*` in .env. See [crypto experiment](docs/crypto-engine.md).
+
 ## What is implemented
 
 - Read-only secure WebSocket integration for real Alpaca trades, minute bars, and corrected minute bars; default watchlist NVDA, SPY, QQQ.

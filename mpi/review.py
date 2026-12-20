@@ -32,7 +32,7 @@ def generate_review(path, run_id, final_phase):
         report = {
             "run_id": run_id, "created": iso_ns(time.time_ns()), "started": iso_ns(run["started_ns"]),
             "first_received": iso_ns(span[0]), "last_received": iso_ns(span[1]),
-            "final_phase": final_phase, "symbols": settings["symbols"], "feed": settings["feed"],
+            "final_phase": final_phase, "symbols": settings["symbols"], "feed": settings["feed"], "asset":settings.get("asset","equity"),
             "config": settings["pulse"], "capture_trades": settings.get("capture_trades", True),
             "observations": observed, "accepted_bars": accepted, "dispositions": counts,
             "pulses": pulse_count,
@@ -53,6 +53,8 @@ def generate_review(path, run_id, final_phase):
             "adaptation_status": "locked",
             "proposal": None,
         }
+        if report["asset"]=="crypto":
+            report["limitations"].append("Crypto bars may include quote midpoints even without trades. Reported price ranges are feed observations, not guaranteed trade prices; UTC day end is not a market close.")
         # Idempotent on repeated stop/requests. No overwrite of the first review.
         with db:
             db.execute("INSERT OR IGNORE INTO session_reviews VALUES(?,?,?)",

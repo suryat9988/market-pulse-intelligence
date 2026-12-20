@@ -98,26 +98,37 @@ def label_event(series, index, pulse):
             continue
         if key == "close" and target["time"].astimezone(ET).time() != time(15,59):
             continue
-        ref = reference["close"]
-        window = series[entry+1:end+1]
-        raw_bps = (log(target["close"])-log(ref))*10000
-        label = {"exit_time": (target["time"] + MINUTE).isoformat(), "exit_price": target["close"],
-                 "raw_log_return_bps": raw_bps, "actual_direction": sign(raw_bps), "range": None}
-        if all(row["low"] is not None and row["high"] is not None for row in window):
-            low = min([ref] + [row["low"] for row in window])
-            high = max([ref] + [row["high"] for row in window])
-            label["range"] = {"low_price": low, "high_price": high,
-                              "downside_bps": (log(ref)-log(low))*10000,
-                              "upside_bps": (log(high)-log(ref))*10000}
-        labels[key] = label
+        labels[key] = score_window(series, entry, end)
     return result
 
 
+def score_window(series, entry, end):
+    """Shared descriptive label math (reference bar extremes excluded)."""
+    reference, target = series[entry], series[end]
+    ref = reference["close"]
+    window = series[entry+1:end+1]
+    raw_bps = (log(target["close"])-log(ref))*10000
+    label = {"exit_time": (target["time"]+MINUTE).isoformat(), "exit_price": target["close"],
+             "raw_log_return_bps": raw_bps, "actual_direction": sign(raw_bps), "range": None}
+    if all(row["low"] is not None and row["high"] is not None for row in window):
+        low = min([ref] + [row["low"] for row in window])
+        high = max([ref] + [row["high"] for row in window])
+        label["range"] = {"low_price":low,"high_price":high,
+                          "downside_bps":(log(ref)-log(low))*10000,
+                          "upside_bps":(log(high)-log(ref))*10000}
+    return label
+
+
 def summarize(events):
+    return summarize_for(events, VERSION, HORIZON_KEYS,
+        "16:00 ET is a standard-session candidate, not a calendar-verified exchange close. Observed range is not a forecast. No independent validation or calibrated probability.", asset="equity")
+
+
+def summarize_for(events, version, horizons, note, *, asset):
     """Compare the same non-flat outcomes where all hypotheses made a call."""
     registered = [e["intraday"] for e in events if e["intraday"]["status"] != "not_registered"]
     summaries = []
-    for key in HORIZON_KEYS:
+    for key in horizons:
         labeled = [(e, e["labels"][key]) for e in registered if e["labels"][key] is not None]
         decisive = [(e,l) for e,l in labeled if l["actual_direction"] != 0]
         matched = [(e,l) for e,l in decisive if all(e["directions"].get(model) in (-1,1) for model in MODELS)]
@@ -133,7 +144,7 @@ def summarize(events):
             "median_observed_downside_bps":median(r["downside_bps"] for r in ranges) if ranges else None,
             "median_observed_upside_bps":median(r["upside_bps"] for r in ranges) if ranges else None,
         })
-    return {"version":VERSION, "registered_events":len(registered),
+    return {"version":version, "asset":asset, "registered_events":len(registered),
             "unregistered_events":len(events)-len(registered), "summary":summaries,
             "status":"descriptive_only" if any(s["labeled"] for s in summaries) else "insufficient_evidence",
-            "note":"Matched decisive pulse events only; flats, abstentions, gaps and missing horizons reported. 16:00 ET is a standard-session candidate, not a calendar-verified exchange close. Observed range is not a forecast. No independent validation or calibrated probability."}
+            "note":"Matched decisive pulse events only; flats, abstentions and missing horizons reported. " + note}

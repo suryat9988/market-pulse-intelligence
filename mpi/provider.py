@@ -47,7 +47,8 @@ class AlpacaStream:
                 raise ProviderRejected("Provider rejected connection/subscription (code " + code + "). Check credentials and feed entitlement.")
 
     def _session(self, connect):
-        endpoint = "wss://stream.data.alpaca.markets/v2/" + self.settings.feed
+        endpoint = ("wss://stream.data.alpaca.markets/v1beta3/crypto/us" if self.settings.asset=="crypto"
+                    else "wss://stream.data.alpaca.markets/v2/" + self.settings.feed)
         self.collector.status("connecting", "Opening secure market-data WebSocket.")
         with connect(endpoint, open_timeout=10, close_timeout=2, ping_interval=20, ping_timeout=10, max_queue=16, max_size=1024*1024) as ws:
             welcome = self._decode(ws.recv(timeout=10))
@@ -73,7 +74,7 @@ class AlpacaStream:
                 self._check_error(messages)
                 confirmed = any(x.get("T")=="subscription" and all(set(tickers)<=set(x.get(channel, [])) for channel, tickers in channels.items()) for x in messages)
                 if confirmed:
-                    detail = "Subscribed to " + ("trades, " if self.settings.capture_trades else "") + "minute bars and bar revisions. Quiet outside active sessions."
+                    detail = "Subscribed to " + ("trades, " if self.settings.capture_trades else "") + "minute bars and bar revisions." + (" Crypto feed operates continuously; bars may include quote midpoints." if self.settings.asset=="crypto" else " Quiet outside active sessions.")
                     self.collector.status("streaming", detail)
                     self.collector.ingest_batch([event for event in messages if event.get("S")], received_ns)
                     break

@@ -4,6 +4,7 @@ let state=null, activeView="monitor", selectedSymbol="", range=60, populatedRun=
 let runs=[], studyResult=null, reviewSequence=0, reviewedRun="", preferredRun="";
 const fmt=(v,d=2)=>v===null||v===undefined||!Number.isFinite(Number(v))?"—":Number(v).toFixed(d);
 const ms=v=>v===null||v===undefined?"—":fmt(v,1)+" ms";
+const horizonName=h=>h==="close"?"16:00 ET":h==="utc_day_end"?"UTC day end":h==="24h"?"24h":h+"m";
 const stamp=v=>v?new Date(v).toISOString().slice(0,19).replace("T"," "):"—";
 const num=v=>Number(v||0).toLocaleString();
 const tone=v=>v>0?"positive":v<0?"negative":"";
@@ -135,18 +136,20 @@ function renderSettings(){
   credentials.append(el("strong",ready?"Credentials loaded locally":"Data credentials required"),el("p",ready?"The API never returns your key or secret. Select your entitled feed.":"Copy .env.example to .env, add data credentials, then restart the server."));
   $("start-button").disabled=actionPending||state.capture_running||!ready;$("stop-button").disabled=actionPending||!state.capture_running;
   if(populatedRun!==state.run_id){
-    populatedRun=state.run_id;$("config-symbols").value=state.symbols.map(s=>s.symbol).join(", ");$("config-feed").value=state.feed;$("config-capture").value=state.capture_trades?"trades":"bars";
+    populatedRun=state.run_id;const crypto=state.asset==="crypto";for(const o of $("config-feed").options){o.hidden=crypto?o.value!=="crypto_us":o.value==="crypto_us";o.disabled=o.hidden;} $("config-feed").disabled=crypto;$("config-symbols").value=state.symbols.map(s=>s.symbol).join(", ");$("config-feed").value=state.feed;$("config-capture").value=state.capture_trades?"trades":"bars";
     $("config-span").value=state.config.span;$("config-lookback").value=state.config.lookback;$("config-threshold").value=state.config.threshold;$("config-confirm").value=state.config.confirmation;$("config-age").value=state.bar_max_age_ms;
   }
   $("capture-status").textContent=captureError||state.detail;
 }
 function render(data){
-  state=data;
-  $("coverage").textContent=data.provider+" · "+data.coverage+" · real observations only";$("chart-feed").textContent=data.feed.toUpperCase()+" minute closes";
+  state=data;const crypto=data.asset==="crypto";
+  $("asset-brand").textContent=crypto?"Crypto research":"Equity research";$("market-heading").textContent=crypto?"Crypto monitor":"Equity monitor";
+  $("hypothesis-boundary").textContent=crypto?"UTC day end is a reporting boundary, not a market close. Crypto bars may include quote midpoints.":"16:00 ET is a standard-session endpoint, not a calendar-verified exchange close.";
+  $("coverage").textContent=data.provider+" · "+data.coverage+" · real observations only";$("chart-feed").textContent=(crypto?"Crypto feed price":data.feed.toUpperCase())+" minute closes";
   const active=data.phase==="streaming",warn=["credentials_required","quiet","rejected","reconnecting","storage_error","capture_error","stopping"].includes(data.phase);
   $("phase").textContent=data.phase.replaceAll("_"," ");$("phase").className="status-pill"+(active?" live":warn?" warn":"");
   $("side-dot").className="dot"+(active?" live":"");$("side-phase").textContent=data.phase.replaceAll("_"," ");$("side-feed").textContent=data.provider+" · "+data.feed.toUpperCase();
-  $("detail").textContent=data.detail+(data.phase==="quiet"?" No recent event; the market may be closed or the feed inactive.":"");
+  $("detail").textContent=data.detail+(data.phase==="quiet"?(crypto?" No recent crypto event; check the connection and feed.":" No recent event; the market may be closed or the feed inactive."):"");
   $("capture-action").disabled=actionPending;$("capture-action").textContent=data.capture_running?"Stop capture":data.credentials_configured?"Start capture →":"Configure capture →";
   $("captured").textContent=num(data.counts.observations);$("pulse-count").textContent=num(data.counts.confirmed_pulses);$("processing").textContent=ms(data.processing_ms.p95);
   $("excluded").textContent=num(["stale_bar","duplicate_or_out_of_order","invalid","clock_skew"].reduce((n,k)=>n+(data.counts[k]||0),0));$("last-receipt").textContent=stamp(data.last_received);
@@ -210,7 +213,7 @@ function renderReview(data,run){
   const rows=[["Final capture status",r.final_phase.replaceAll("_"," ")],["Committed observations",num(r.observations)],["Accepted bars",num(r.accepted_bars)],["Confirmed pulses",num(r.pulses)],
     ...quality.map(([key,value])=>[key.replaceAll("_"," "),num(value)]),
     ...r.outcomes.map(o=>[o.horizon_bars+"m forward windows",num(o.usable)+" usable / "+num(o.missing)+" missing"])];
-  if(r.intraday){const end=r.intraday.summary.find(h=>h.horizon==="close");rows.push(["16:00 ET matched outcomes",num(end.matched)+" / "+num(end.registered)],["16:00 ET range samples",num(end.range_samples)]);}
+  if(r.intraday)for(const end of r.intraday.summary.filter(h=>["close","utc_day_end","24h"].includes(h.horizon))){rows.push([horizonName(end.horizon)+" matched outcomes",num(end.matched)+" / "+num(end.registered)],[horizonName(end.horizon)+" range samples",num(end.range_samples)]);}
   for(const [label,value] of rows){const item=el("div",undefined,"quality-item");item.append(el("span",label),el("strong",value));facts.append(item);}
   $("review-interpretation").textContent=r.interpretation;
   $("review-limitations").replaceChildren(...r.limitations.map(v=>el("li",v)));
@@ -258,7 +261,7 @@ function renderStudy(data){
   const hbody=$("hypothesis-rows");hbody.replaceChildren();
   if(intraday)for(const h of intraday.summary){
     const accuracy=model=>h.models[model].accuracy===null?"—":fmt(100*h.models[model].accuracy,1)+"%";
-    appendRow(hbody,[h.horizon==="close"?"16:00 ET":h.horizon+"m",num(h.matched)+" / "+num(h.registered),accuracy("continuation"),accuracy("reversal"),accuracy("raw_momentum"),num(h.range_samples),fmt(h.median_observed_downside_bps,1),fmt(h.median_observed_upside_bps,1)]);
+    appendRow(hbody,[horizonName(h.horizon),num(h.matched)+" / "+num(h.registered),accuracy("continuation"),accuracy("reversal"),accuracy("raw_momentum"),num(h.range_samples),fmt(h.median_observed_downside_bps,1),fmt(h.median_observed_upside_bps,1)]);
   }
   $("study-status").textContent=data.events.length?data.events.length+" recorded detection(s); missing forward windows shown as —.":"No recorded pulse events in this run. Capture a qualifying real impulse first.";
   const metrics=$("study-metrics");metrics.replaceChildren();

@@ -12,6 +12,7 @@ from .config import Settings
 from .live import parse_timestamp
 from .engine import HORIZONS
 from .hypotheses import bar_extremes, label_event, summarize
+from . import crypto_engine
 
 
 def evaluate(path: Path, symbol: str | None = None, run_id: str | None = None) -> dict:
@@ -19,6 +20,10 @@ def evaluate(path: Path, symbol: str | None = None, run_id: str | None = None) -
         raise ValueError("Capture database does not exist. Record a live session first.")
     db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
     try:
+        assets={json.loads(r[0]).get("asset","equity") for r in db.execute("SELECT settings_json FROM runs")}
+        if len(assets)>1:
+            raise ValueError("Mixed asset journal is not supported.")
+        asset=next(iter(assets),"equity")
         filters = ["disposition='accepted_bar'"]
         args = []
         if symbol:
@@ -72,13 +77,13 @@ def evaluate(path: Path, symbol: str | None = None, run_id: str | None = None) -
                                                 "exit_bar_start":series[exit_]["time"].isoformat(),
                                                 "raw_log_return_bps":raw_bps,
                                                 "directional_log_return_bps":e["direction"]*raw_bps}
-            pulse["intraday"] = label_event(series, i, e)
+            pulse["intraday"] = (crypto_engine.label_event if asset=="crypto" else label_event)(series, i, e)
             events.append(pulse)
         summary=[]
         for h in HORIZONS:
             vals=[e["outcomes"][str(h)]["directional_log_return_bps"] for e in events if e["outcomes"][str(h)] is not None]
             summary.append({"horizon_bars":h,"usable":len(vals),"mean_directional_bps":fmean(vals) if vals else None})
-        return {"source":"Recorded accepted observations (as observed, not revised)","events":events,"summary":summary,"intraday":summarize(events),
+        return {"source":"Recorded accepted observations (as observed, not revised)","events":events,"summary":summary,"asset":asset,"intraday":(crypto_engine.summarize if asset=="crypto" else summarize)(events),
                 "note":"Reference is next accepted bar close. No actual fills; overlapping samples; not an investment or strategy performance estimate."}
     finally:
         db.close()
@@ -86,11 +91,12 @@ def evaluate(path: Path, symbol: str | None = None, run_id: str | None = None) -
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--asset",choices=("equity","crypto"),default="equity")
     parser.add_argument("--symbol")
     parser.add_argument("--run")
     parser.add_argument("--output",type=Path)
     args=parser.parse_args()
-    result=evaluate(Settings.from_env().database,args.symbol.upper() if args.symbol else None,args.run)
+    result=evaluate(Settings.from_env(args.asset).database,args.symbol.upper() if args.symbol else None,args.run)
     result_text=json.dumps(result,indent=2,allow_nan=False)
     if args.output:
         args.output.parent.mkdir(parents=True,exist_ok=True)

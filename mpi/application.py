@@ -149,7 +149,7 @@ class Application:
             for r in rows:
                 setting=json.loads(r["settings_json"])
                 results.append({"run_id":r["run_id"],"started":iso_ns(r["started_ns"]),
-                                "symbols":setting.get("symbols",[]),"feed":setting.get("feed"),
+                                "symbols":setting.get("symbols",[]),"feed":setting.get("feed"),"asset":setting.get("asset","equity"),
                                 "config":setting.get("pulse",{}),"observations":r["observations"],
                                 "bars":r["bars"],"pulses":r["pulses"]})
             return results
@@ -159,7 +159,7 @@ class Application:
     def research(self, run_id, symbol):
         if not isinstance(run_id,str) or not re.fullmatch(r"[0-9a-f]{32}",run_id):
             raise ValueError("Choose a recorded run.")
-        if symbol and not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}",symbol):
+        if symbol and not self.settings.valid_symbol(symbol):
             raise ValueError("Invalid symbol.")
         db=self._db(readonly=True)
         try:

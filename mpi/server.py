@@ -94,6 +94,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/review/decision":
                 self.respond(self.server.app.decide_review(payload),201)
             else:
+                if self.server.app.settings.asset == "crypto":
+                    raise ValueError("Crypto research uses observed crypto journal data only.")
                 if payload.get("source") != "csv":
                     raise ValueError("Only real-data CSV input is supported by the research endpoint.")
                 cfg = Config(**payload.get("config", {}))
@@ -109,15 +111,17 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", default=8000, type=int)
+    parser.add_argument("--asset",choices=("equity","crypto"),default="equity")
+    parser.add_argument("--port", type=int)
     parser.add_argument("--offline", action="store_true", help="Start without connecting to the data provider.")
     parser.add_argument("--connect", action="store_true", help="Start a live capture immediately, if credentials are configured.")
     args = parser.parse_args()
-    settings = Settings.from_env()
+    settings = Settings.from_env(args.asset)
+    port = args.port if args.port is not None else 8001 if args.asset=="crypto" else 8000
     app = Application(settings, auto_connect=args.connect and not args.offline)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.app = app
-    print(f"Market Pulse Intelligence: http://127.0.0.1:{args.port}", flush=True)
+    print(f"Market Pulse Intelligence ({args.asset}): http://127.0.0.1:{server.server_port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
