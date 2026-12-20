@@ -1,0 +1,103 @@
+# Market Pulse Intelligence (MPI)
+
+**v0.2 — Live observation. Research only.** A Python-first market signal research workbench. Explore whether the *observed* shape of a market impulse provides incremental information about directional persistence beyond simple momentum. No fabricated market data, no brokerage order execution, no claimed predictive edge.
+
+## Start on your laptop
+
+Requirements: Python 3.11+ and internet access. Use a paper/data account's market-data credentials; never share keys in chat or commit them.
+
+```sh
+python -m venv .venv
+# macOS / Linux:
+source .venv/bin/activate
+# Windows PowerShell instead:
+# .venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+Copy `.env.example` to `.env`, insert your Alpaca key ID and secret **locally**, and keep the file private. If using another provider, implement an adapter later rather than pretending it is Alpaca data. Do not subscribe to a paid plan just to run the prototype. The default feed is IEX; Alpaca describes it as a single-exchange feed rather than consolidated US market coverage. SIP requires an eligible entitlement.
+
+```sh
+python -m mpi
+```
+
+Open http://127.0.0.1:8000. With no credentials the dashboard remains empty and explains the setup. `python -m mpi --offline` starts a deliberately empty dashboard. There is no synthetic mode; unit tests use controlled fixtures only.
+
+Use Ctrl+C to stop capture. Your capture journal is local, in `data/mpi.sqlite3`. Monitor disk space; the v0.2 implementation commits each event separately, intentionally prioritizing a transparent record over maximum throughput.
+
+## What is implemented
+
+- Read-only secure WebSocket integration for real Alpaca trades, minute bars, and corrected minute bars; default watchlist NVDA, SPY, QQQ.
+- Provider timestamp vs local receipt time, per-event processing time, P50/P95/P99 over recent samples, per-symbol state, reconnect status.
+- One-minute causal finite exponential return filter, rolling RMS normalization, confirmation-based direction and shape.
+- Explicit stale, late/corrected, duplicate/out-of-order, and invalid data handling. Missing minutes reset analysis; revised bars are journaled but not substituted into already-issued observations.
+- Append-only SQLite records: run settings, observed provider payloads, receipt timestamps, dispositions, and immutable pulse events. No credentials in the journal.
+- Local browser dashboard, plus an HTTP real-CSV research endpoint if you later import an actual contiguous historical session.
+- Recorded-data outcome CLI, unit and integration tests, GitHub Actions workflow.
+- Architecture, research roadmap, founder/research lead responsibilities, and first-session checklist.
+
+## First live experiment
+
+Open the app before the next active market session. If market data is quiet or unavailable leave the status visible; don't fill missing bars with inventions. Check synchronization of your laptop's clock. Watch tick delivery age, minute-bar-end delivery age, and processing cost separately.
+
+Default 5-return filter, 30 prior filtered-return noise samples, and 3-bar confirmation require at least 38 consecutive minute bars before the earliest possible confirmed pulse. A gap restarts warm-up. To support fast tick-level decisions, we would need a different validated model; the current model does **not** detect a pulse at tick speed.
+
+After capturing live observations:
+
+```sh
+python -m mpi.research --symbol NVDA --output exports/nvda-research.json
+python -m unittest discover -s tests -v
+```
+
+The research command uses the persisted *as-observed* bars and previously issued pulse records. The next accepted bar close is a reference price, not a claimed fill. Outcomes 5, 15, 30, and 60 bars after that reference become null if insufficient data or a gap exists. Statistics are descriptive, not a probability forecast or strategy backtest.
+
+## Project structure
+
+```text
+mpi/
+  config.py       validated local settings
+  provider.py     WebSocket transport/Alpaca protocol
+  journal.py      durable append-only SQLite journal
+  live.py         normalization, freshness, per-symbol state, latency, pulse detection
+  data.py         strict bar contracts and CSV input
+  engine.py       deterministic causal features / pulse analysis
+  research.py     retrospective evaluation of recorded pulse events
+  server.py       loopback HTTP API/dashboard
+  web/            lightweight browser UI
+tests/            deterministic unit and API/protocol integration tests
+docs/             system architecture, research gates, operating runbook
+```
+
+## Configuration (.env)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| MPI_SYMBOLS | NVDA,SPY,QQQ | Explicit watchlist |
+| MPI_FEED | iex | iex or entitled sip; delayed feed rejected |
+| MPI_DB | data/mpi.sqlite3 | Local journal file |
+| MPI_SPAN | 5 | Causal filtered return window |
+| MPI_LOOKBACK | 30 | Prior RMS window |
+| MPI_THRESHOLD | 1.6 | Signed amplitude / prior RMS |
+| MPI_CONFIRMATION | 3 | Consecutive above-threshold bars |
+| MPI_BAR_MAX_AGE_MS | 10000 | Max arrival delay after end of bar |
+| MPI_COST_BPS | 2 | Only for optional CSV research study |
+
+Feed provider protocol documentation:
+- https://docs.alpaca.markets/us/docs/streaming-market-data
+- https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data
+- https://docs.alpaca.markets/us/docs/market-data-faq
+
+## Publish to GitHub
+
+The source repository is `suryat9988/market-pulse-intelligence`. Clone it to work locally. If you fork or republish, choose visibility intentionally. Do not publish API credentials, restricted market data, or the local journal.
+
+```sh
+git clone https://github.com/suryat9988/market-pulse-intelligence.git
+cd market-pulse-intelligence
+```
+
+No license has been granted yet. Do not force push. The repository was public at initial setup; secrets and journal files are gitignored.
+
+## Research limitations
+
+Latency is provider event time to host receipt, not a measurement of pure network transit. The provider's timestamp semantics, host clock skew, batching, and exchange feed matter. The initial minute-bar channel may revise previous values; the first-observed series in the journal is retained rather than silently changed. Trade corrections/cancellations are stored as raw audit information, not applied to reconstruct trades. IEX volume/price observations are not consolidated market-wide. No historical edge, live provider authentication, options pricing, trade execution, calibrated forecast, or high-throughput capacity is established by local tests. Real inference and a provider connection must be validated on your laptop.
