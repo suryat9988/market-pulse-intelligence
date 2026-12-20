@@ -1,36 +1,82 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Market Pulse Intelligence</title><link rel="stylesheet" href="/style.css">
-<script defer src="/app.js"></script>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0c111b"><title>MPI · Market Pulse Intelligence</title>
+  <link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
 </head>
 <body>
-<header><div class="brand"><div class="mark" aria-hidden="true">∿</div><div><strong>Market Pulse Intelligence</strong><span>Live research workbench</span></div></div><div class="tag">Research only · v0.2</div></header>
-<main>
-<section class="intro"><div><div class="eyebrow">Market laboratory</div><h1>Live pulse monitor</h1><p id="coverage">Awaiting local API…</p></div><div class="status" id="phase" role="status">Connecting to local API</div></section>
-<div class="notice" id="detail" aria-live="polite">No prices until actual market events arrive.</div>
-<section class="cards" aria-label="Capture health">
-<article><span>Market events captured</span><strong id="captured">—</strong><small id="last-receipt">Last receipt —</small></article>
-<article><span>Collector processing P95</span><strong id="processing">—</strong><small>Includes database write</small></article>
-<article><span>Bar exclusions</span><strong id="excluded">—</strong><small>Stale, duplicate, invalid, clock-skew</small></article>
-<article><span>Confirmed pulses</span><strong id="pulse-count">—</strong><small>Heuristic observations, not trade signals</small></article>
-</section>
-<div class="columns">
-<section class="maincol">
-<div class="panel"><div class="paneltop"><div><h2>Watchlist</h2><p>Last observed trade and per-feed delivery statistics</p></div></div>
-<div class="scroll"><table><thead><tr><th>Symbol</th><th>Last trade</th><th>Trade age P50</th><th>P95</th><th>Bar age P95</th><th>Pulse score</th></tr></thead><tbody id="watchlist"><tr><td colspan="6">Awaiting connection…</td></tr></tbody></table></div></div>
-<div class="panel"><div class="paneltop"><div><h2>Observed price</h2><p>Accepted one-minute closing prices · latest contiguous segment</p></div><label>Symbol <select id="symbol" aria-label="Chart symbol"></select></label></div><canvas id="price" aria-label="Observed closing prices" role="img"></canvas><div id="price-info" class="footnote">No accepted bars yet.</div></div>
-<div class="panel"><div class="paneltop"><div><h2>Normalized impulse strength</h2><p>Filtered return divided by prior rolling RMS</p></div><span class="key">Dashed lines: thresholds</span></div><canvas id="strength" aria-label="Observed pulse scores" role="img"></canvas><div id="warmup" class="footnote">Waiting for contiguous observations.</div></div>
-<div class="panel"><div class="paneltop"><div><h2>Confirmed pulse events</h2><p>Saved at confirmation using the information available at that time.</p></div></div><div class="scroll"><table><thead><tr><th>Time (UTC)</th><th>Symbol</th><th>Direction</th><th>Shape</th><th>Strength</th><th>Delivery age</th></tr></thead><tbody id="pulses"><tr><td colspan="6">No pulse events yet.</td></tr></tbody></table></div></div>
-</section>
-<aside class="sidecol">
-<div class="panel settings"><h2>Capture session</h2><dl><dt>Feed</dt><dd id="feed">—</dd><dt>Filter span</dt><dd id="span">—</dd><dt>Prior noise window</dt><dd id="lookback">—</dd><dt>Threshold</dt><dd id="threshold">—</dd><dt>Confirmation</dt><dd id="confirmation">—</dd></dl><p>Configure these values in your local .env file and restart. Never enter credentials into the dashboard.</p></div>
-<div class="panel settings"><h2>Research safeguards</h2><ul><li>Actual provider observations only</li><li>Missing bars break the signal window</li><li>Late bar revisions are recorded, not retroactively substituted</li><li>Pulse labels are provisional heuristics</li><li>No order placement or broker execution</li></ul></div>
-<div class="panel settings"><h2>Latency definitions</h2><dl class="definitions"><dt>Trade age</dt><dd>Local receipt − provider event timestamp</dd><dt>Bar age</dt><dd>Local receipt − end of minute</dd><dt>Processing</dt><dd>Collector handling and database commit</dd></dl><p>Clock synchronization and feed coverage affect these measurements. They are not pure network latency.</p></div>
-</aside>
-</div>
-</main>
-<footer>Market Pulse Intelligence · Local WebSocket research capture · No fictitious quotes or automatic trading</footer>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand"><div class="logo" aria-hidden="true">∿</div><div><strong>MPI</strong><small>Market Pulse Intelligence</small></div></div>
+      <nav aria-label="Workspace navigation">
+        <button class="nav-item active" data-view="monitor" aria-current="page"><span class="nav-icon">◈</span>Monitor</button>
+        <button class="nav-item" data-view="latency"><span class="nav-icon">↗</span>Latency</button>
+        <button class="nav-item" data-view="research"><span class="nav-icon">◎</span>Research</button>
+        <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span>Settings</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="side-status"><span class="dot" id="side-dot"></span><div><strong id="side-phase">Local workspace</strong><small id="side-feed">No provider connected</small></div></div>
+        <div class="version">MPI 0.3 · Research only</div>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div><span class="breadcrumb">Workspace</span><span class="crumb-sep">/</span><strong id="view-name">Monitor</strong></div>
+        <div class="header-actions"><span class="status-pill" id="phase" role="status">Initializing</span><button class="button primary" id="capture-action">Configure capture <span>→</span></button></div>
+      </header>
+      <main>
+        <section id="monitor" class="view">
+          <div class="page-header"><div><p class="kicker">Observation</p><h1>Market monitor</h1><p id="coverage">Awaiting local collector</p></div><div class="datebox"><span>Last observation · UTC</span><strong id="last-receipt">—</strong></div></div>
+          <div class="notice" id="detail" role="status">No fabricated prices are displayed.</div>
+          <div class="metrics">
+            <article class="metric"><span>Market observations</span><strong id="captured">—</strong><small>Persisted events</small></article>
+            <article class="metric"><span>Confirmed pulses</span><strong id="pulse-count">—</strong><small>Observed signed runs</small></article>
+            <article class="metric"><span>Processing P95</span><strong id="processing">—</strong><small>Collector + journal write</small></article>
+            <article class="metric"><span>Excluded observations</span><strong id="excluded">—</strong><small>Data-quality checks</small></article>
+          </div>
+          <div class="section-head"><h2>Watchlist</h2><span class="muted">Observed trades · selected feed</span></div>
+          <div class="watchlist" id="watchlist"><div class="empty-card">Waiting for local data source.</div></div>
+          <div class="monitor-grid">
+            <section class="panel charts">
+              <div class="panel-heading chart-heading"><div><span class="kicker">Reflex engine</span><h2 id="chart-title">Price &amp; pulse</h2></div><div class="ranges" id="ranges" role="group" aria-label="Chart history range"><button data-range="30">30m</button><button data-range="60" class="selected" aria-pressed="true">1h</button><button data-range="120">2h</button><button data-range="240">4h</button></div></div>
+              <div class="symbol-line"><span class="ticker" id="selected-ticker">NVDA</span><select id="symbol" aria-label="Chart symbol"></select><span class="muted" id="chart-feed">One-minute closes</span></div>
+              <canvas id="price" aria-label="Observed one-minute closing prices" role="img"></canvas>
+              <div class="chart-caption" id="price-info">No accepted bars yet.</div>
+              <div class="chart-divider"></div><div class="panel-heading subheading"><div><h3>Normalized impulse strength</h3><p>Filtered return ÷ prior rolling RMS</p></div><span class="legend"><i></i> Threshold</span></div>
+              <canvas id="strength" aria-label="Observed pulse scores" role="img"></canvas>
+              <div class="chart-caption" id="warmup">Waiting for contiguous observations.</div>
+            </section>
+            <div class="monitor-side">
+              <section class="panel compact-panel"><div class="panel-heading"><div><h2>Data integrity</h2><p>Capture quality</p></div><button class="text-button" data-view="latency">Details →</button></div><div class="quality-list" id="quality"></div><div class="quality-foot" id="integrity-text">Quality checks begin when actual data arrives.</div></section>
+              <section class="panel compact-panel"><div class="panel-heading"><div><h2>Session configuration</h2><p>Parameters for this run</p></div><button class="text-button" data-view="settings">Edit →</button></div><dl class="params"><dt>Data feed</dt><dd id="feed">—</dd><dt>Filter span</dt><dd id="span">—</dd><dt>Noise lookback</dt><dd id="lookback">—</dd><dt>Threshold</dt><dd id="threshold">—</dd><dt>Confirmation</dt><dd id="confirmation">—</dd></dl></section>
+              <section class="panel compact-panel notebook-callout"><h2>Research notebook</h2><p>Record a hypothesis before outcomes are known. Capture evidence, counterevidence, and the next experiment.</p><button class="button secondary" data-view="research">Open notebook →</button></section>
+            </div>
+          </div>
+          <section class="panel events-panel"><div class="panel-heading"><div><h2>Confirmed pulse events</h2><p>Heuristic labels at detection, not predictions or trade instructions.</p></div><span class="muted" id="events-count">0 events</span></div><div class="scroll"><table><thead><tr><th>Detected UTC</th><th>Symbol</th><th>Direction</th><th>Shape</th><th>Score</th><th>Delivery age</th></tr></thead><tbody id="pulses"><tr><td colspan="6" class="table-empty">No confirmed pulse events yet.</td></tr></tbody></table></div></section>
+        </section>
+        <section id="latency" class="view" hidden>
+          <div class="page-header"><div><p class="kicker">Capture &amp; trust</p><h1>Latency diagnostics</h1><p>Measure actual provider delivery age, local processing and data integrity.</p></div></div>
+          <div class="metrics three"><article class="metric"><span>Processing P50</span><strong id="process-50">—</strong><small>Milliseconds</small></article><article class="metric"><span>Processing P95</span><strong id="process-95">—</strong><small>Milliseconds</small></article><article class="metric"><span>Processing P99</span><strong id="process-99">—</strong><small>Milliseconds</small></article></div>
+          <section class="panel"><div class="panel-heading"><div><h2>Trade &amp; bar delivery age</h2><p>Recent sample percentiles measured on this host, not pure network transit.</p></div></div><div class="scroll"><table><thead><tr><th>Symbol</th><th>Stream</th><th>Samples</th><th>P50</th><th>P95</th><th>P99</th></tr></thead><tbody id="latency-rows"><tr><td colspan="6" class="table-empty">Awaiting observations.</td></tr></tbody></table></div></section>
+          <section class="panel"><div class="panel-heading"><div><h2>Data-quality audit</h2><p>Only timely and ordered minute bars enter the signal engine.</p></div></div><div class="scroll"><table><thead><tr><th>Symbol</th><th>Accepted bars</th><th>Stale</th><th>Duplicate / order</th><th>Clock suspect</th><th>Invalid</th><th>Revisions</th><th>Resets</th></tr></thead><tbody id="quality-rows"></tbody></table></div></section>
+          <section class="panel explain"><h2>What the numbers mean</h2><div class="definition-grid"><div><strong>Trade delivery age</strong><p>Receipt timestamp minus the event timestamp, including any upstream provider delay.</p></div><div><strong>Minute bar age</strong><p>Receipt timestamp minus the end of the aggregated minute, not its start.</p></div><div><strong>Processing latency</strong><p>Collector handling and SQLite write duration. This excludes full provider-to-screen time.</p></div></div><p class="muted">Synchronize your laptop clock. A single-exchange feed is not consolidated market data, and fast trade receipt does not eliminate minute-bar confirmation delay.</p></section>
+        </section>
+        <section id="research" class="view" hidden>
+          <div class="page-header"><div><p class="kicker">Observe · reason · learn</p><h1>Research workspace</h1><p>Evaluate recorded observations and document hypotheses. No live trading.</p></div><button id="refresh-runs" class="button secondary">Refresh journal</button></div>
+          <section class="panel study-panel"><div class="panel-heading"><div><h2>Recorded pulse study</h2><p>Forward outcomes from previously confirmed pulses using as-observed bars.</p></div><button id="export-study" class="button secondary" disabled>Export JSON</button></div><form id="study-form" class="study-form"><label>Capture run<select id="run-select" required></select></label><label>Symbol<select id="study-symbol"><option value="">All symbols</option></select></label><button class="button primary" id="study-button" type="submit">Evaluate run</button></form><p id="study-status" class="message" role="status">Select a recorded run.</p><div class="metrics study-metrics" id="study-metrics"></div><div class="scroll" id="study-table-wrap" hidden><table><thead><tr><th>Detected UTC</th><th>Symbol</th><th>Shape</th><th>5m (bp)</th><th>15m (bp)</th><th>30m (bp)</th><th>60m (bp)</th></tr></thead><tbody id="study-events"></tbody></table></div><p class="footnote">Each outcome uses the next accepted close as reference; missing future bars are null. Directional log returns are descriptive, not trade P&amp;L or calibrated forecasts.</p></section>
+          <section class="research-grid"><div class="panel"><div class="panel-heading"><div><h2>New research note</h2><p>Append an immutable note to your local journal.</p></div></div><form id="note-form"><label>Title<input name="title" required maxlength="160" placeholder="What are you investigating?"></label><label>Associate with capture run<select name="run_id" id="note-run"><option value="">General note</option></select></label><label>Hypothesis<textarea name="hypothesis" required maxlength="5000" rows="4" placeholder="State a falsifiable hypothesis before examining its outcome."></textarea></label><label>Evidence and counterevidence<textarea name="evidence" maxlength="5000" rows="3" placeholder="What supports or contradicts this?"></textarea></label><label>Next experiment<textarea name="next_step" maxlength="2000" rows="2" placeholder="What would change your mind?"></textarea></label><button class="button primary" type="submit">Save note</button><p id="note-status" class="message" role="status"></p></form></div><div class="panel"><div class="panel-heading"><div><h2>Research journal</h2><p>Your observations and decisions.</p></div></div><div id="notes"><div class="empty-card">No research notes yet.</div></div></div></section>
+        </section>
+        <section id="settings" class="view" hidden>
+          <div class="page-header"><div><p class="kicker">Configuration</p><h1>Capture settings</h1><p>Choose the data source and pre-register the signal parameters for a new run.</p></div></div>
+          <div class="settings-grid">
+            <section class="panel"><div class="panel-heading"><div><h2>Market data connection</h2><p>Alpaca read-only WebSocket adapter</p></div></div><div class="connection-info" id="credentials"><strong>Checking local configuration…</strong><p>Credentials remain on your laptop.</p></div><form id="capture-form"><label>Symbols (comma-separated)<input id="config-symbols" value="NVDA, SPY, QQQ" required maxlength="250"></label><label>Feed<select id="config-feed"><option value="iex">IEX — single exchange</option><option value="sip">SIP — consolidated (requires entitlement)</option></select></label><div class="form-grid"><label>Filter span (bars)<input id="config-span" type="number" min="1" max="50" step="1" required value="5"></label><label>Noise lookback (bars)<input id="config-lookback" type="number" min="5" max="300" step="1" required value="30"></label><label>Threshold (× RMS)<input id="config-threshold" type="number" min=".5" max="10" step=".1" required value="1.6"></label><label>Confirmation (bars)<input id="config-confirm" type="number" min="2" max="10" step="1" required value="3"></label></div><label>Maximum bar delivery age (ms)<input id="config-age" type="number" min="100" max="60000" step="100" required value="10000"></label><div class="form-actions"><button type="submit" class="button primary" id="start-button">Start new capture</button><button type="button" id="stop-button" class="button secondary" disabled>Stop capture</button></div><p id="capture-status" class="message" role="status">Connection status will appear here.</p></form></section>
+            <div class="settings-side"><section class="panel"><h2>Local setup</h2><ol class="steps"><li>Copy <code>.env.example</code> to <code>.env</code> in the project folder.</li><li>Set your Alpaca data or paper-account key ID and secret in the local file.</li><li>Restart the Python server to load the credentials.</li><li>Choose the feed and tickers, then start a capture.</li></ol><p class="footnote">Do not paste keys into chat or enter them in this dashboard. Never commit .env or journal files.</p></section><section class="panel"><h2>Research boundaries</h2><ul class="checklist"><li>No synthetic or fabricated market observations</li><li>Gaps reset the contiguous pulse window</li><li>Revisions are recorded without rewriting past signals</li><li>Independent after-the-fact evaluation</li><li>No market orders or broker execution</li></ul></section></div>
+          </div>
+        </section>
+      </main>
+      <footer><span>Market Pulse Intelligence</span><span>Local research · all display times UTC</span></footer>
+    </div>
+  </div>
 </body>
 </html>

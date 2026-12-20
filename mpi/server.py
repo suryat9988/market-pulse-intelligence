@@ -1,14 +1,14 @@
-"""Local research dashboard and read-only JSON API."""
+"""Loopback-only market research dashboard and session/read API."""
 import argparse
 import json
+import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
+from .application import Application, Conflict
 from .config import Settings
 from .data import from_csv
 from .engine import analyze, Config
-from .live import Collector
-from .provider import AlpacaStream
 
 WEB = Path(__file__).parent / "web"
 MAX_BODY = 8 * 1024 * 1024
@@ -23,26 +23,56 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Referrer-Policy","no-referrer")
         self.end_headers()
         self.wfile.write(body)
 
+    def allowed(self):
+        allowed_hosts = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        host = self.headers.get("Host","")
+        origin=self.headers.get("Origin")
+        if host not in allowed_hosts or (origin is not None and origin != "http://"+host) or self.headers.get("Sec-Fetch-Site")=="cross-site":
+            self.respond({"error":"Only same-origin loopback requests are permitted."},403)
+            return False
+        return True
+
     def do_GET(self):
-        path = urlparse(self.path).path
+        if not self.allowed():
+            return
+        parsed=urlparse(self.path)
+        path=parsed.path
         files = {"/": ("index.html", "text/html; charset=utf-8"),
                  "/app.js": ("app.js", "text/javascript; charset=utf-8"),
                  "/style.css": ("style.css", "text/css; charset=utf-8")}
-        if path in files:
-            file, content_type = files[path]
-            self.respond((WEB / file).read_bytes(), content_type=content_type)
-        elif path == "/api/health":
-            self.respond({"status": "ok", "mode": "research_only"})
-        elif path == "/api/live":
-            self.respond(self.server.collector.snapshot())
-        else:
-            self.respond({"error": "Not found"}, 404)
+        try:
+            if path in files:
+                file, content_type = files[path]
+                self.respond((WEB / file).read_bytes(), content_type=content_type)
+            elif path == "/api/health":
+                self.respond({"status": "ok", "mode": "research_only"})
+            elif path == "/api/live":
+                self.respond(self.server.app.snapshot())
+            elif path == "/api/runs":
+                self.respond({"runs":self.server.app.runs()})
+            elif path == "/api/notes":
+                self.respond({"notes":self.server.app.notes()})
+            elif path == "/api/research":
+                query=parse_qs(parsed.query)
+                self.respond(self.server.app.research(query.get("run",[""])[0],query.get("symbol",[""])[0]))
+            else:
+                self.respond({"error": "Not found"}, 404)
+        except ValueError as exc:
+            self.respond({"error":str(exc)},400)
+        except sqlite3.Error:
+            self.respond({"error":"Local journal unavailable. Check database and disk space."},503)
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/analyze":
+        if not self.allowed():
+            return
+        path=urlparse(self.path).path
+        if path not in {"/api/analyze","/api/session/start","/api/session/stop","/api/notes"}:
             return self.respond({"error": "Not found"}, 404)
         try:
             if self.headers.get_content_type() != "application/json":
@@ -51,29 +81,38 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= MAX_BODY:
                 return self.respond({"error": "Request is empty or exceeds 8 MiB."}, 413)
             payload = json.loads(self.rfile.read(length))
-            if not isinstance(payload, dict) or payload.get("source") != "csv":
-                raise ValueError("Only real-data CSV input is supported by the research endpoint.")
-            cfg = Config(**payload.get("config", {}))
-            bars = from_csv(payload["csv"])
-            self.respond({"source": "User-imported CSV (provenance not verified)", **analyze(bars, cfg)})
+            if not isinstance(payload, dict):
+                raise ValueError("Expected JSON object.")
+            if path == "/api/session/start":
+                self.respond(self.server.app.start(payload))
+            elif path == "/api/session/stop":
+                self.respond(self.server.app.stop_capture())
+            elif path == "/api/notes":
+                self.respond(self.server.app.add_note(payload),201)
+            else:
+                if payload.get("source") != "csv":
+                    raise ValueError("Only real-data CSV input is supported by the research endpoint.")
+                cfg = Config(**payload.get("config", {}))
+                bars = from_csv(payload["csv"])
+                self.respond({"source": "User-imported CSV (provenance not verified)", **analyze(bars, cfg)})
+        except Conflict as exc:
+            self.respond({"error":str(exc)},409)
         except (ValueError, TypeError, AttributeError, KeyError, OverflowError) as exc:
             self.respond({"error": str(exc)}, 400)
+        except sqlite3.Error:
+            self.respond({"error":"Local journal unavailable. Check database and disk space."},503)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default=8000, type=int)
     parser.add_argument("--offline", action="store_true", help="Start without connecting to the data provider.")
+    parser.add_argument("--connect", action="store_true", help="Start a live capture immediately, if credentials are configured.")
     args = parser.parse_args()
     settings = Settings.from_env()
-    collector = Collector(settings)
-    stream = AlpacaStream(settings, collector)
+    app = Application(settings, auto_connect=args.connect and not args.offline)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    server.collector = collector
-    if not args.offline:
-        stream.start()
-    else:
-        collector.status("offline","Offline mode; no simulated observations.")
+    server.app = app
     print(f"Market Pulse Intelligence: http://127.0.0.1:{args.port}", flush=True)
     try:
         server.serve_forever()
@@ -81,8 +120,7 @@ def main():
         pass
     finally:
         server.server_close()
-        if stream.close():
-            collector.close()
+        app.close()
 
 
 if __name__ == "__main__":

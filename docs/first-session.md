@@ -6,7 +6,7 @@
 - [ ] Obtain legitimate market-data credentials; place in local .env.
 - [ ] Confirm provider feed entitlement; IEX is one exchange, never advertise it as consolidated.
 - [ ] Synchronize laptop clock and use a stable network; note actual connection type.
-- [ ] Run unit tests. Start the dashboard.
+- [ ] Run unit tests. Start the dashboard. Open Settings, select feed and watchlist, and click Start new capture.
 - [ ] Check that feed status moves from connecting to subscribed/quiet/streaming or shows an actionable error. Verify expected actual exchange timestamps and price fields.
 - [ ] Do not fabricate observations if no data arrives.
 
@@ -23,5 +23,5 @@
 - [ ] Stop via Ctrl+C and retain the local database securely under applicable feed licensing terms.
 - [ ] Run `python -m mpi.research --symbol NVDA --output exports/nvda-research.json`.
 - [ ] Inspect coverage and counts; missing labels are null, not zero.
-- [ ] Discuss what was observable vs assumed. Document which hypotheses held up, which failed, and proposed next experiment.
+- [ ] Use the Research workspace to select the captured run, evaluate outcomes and append a hypothesis note. Discuss what was observable vs assumed. Document which hypotheses held up, which failed, and proposed next experiment.
 - [ ] Evaluate throughput before deciding whether to add async batching, SSE, Angular or further services.

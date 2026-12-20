@@ -36,7 +36,7 @@ No synthetic generator or default fake prices. Provider-scoped data is labeled. 
 
 ## ADR-004: explicit separation of evidence, reasoning and action
 
-No brokerage API actions, account permissions expansion, or automatic orders in v0.2. The future brain produces structured hypotheses citing observations, confidence/uncertainty, and disconfirming evidence. Only independent evaluations can justify changing models. No investment action in the research dashboard.
+No brokerage API actions, account permissions expansion, or automatic orders in v0.2. The local research notebook preserves maintainer-written hypotheses and evidence before evaluation. The future brain produces structured hypotheses citing observations, confidence/uncertainty, and disconfirming evidence. Only independent evaluations can justify changing models. No investment action in the research dashboard.
 
 ## Formal properties to preserve
 
@@ -53,3 +53,8 @@ No brokerage API actions, account permissions expansion, or automatic orders in 
 **Maintainer — architect and research lead:** decide the research question, insist on falsifiable acceptance criteria, approve data sources and architectural trade-offs, learn and review core algorithms, inspect surprising observations, decide next experiments.
 
 **AI — engineering and research collaborator:** draft specifications, challenge assumptions, document alternatives, implement bounded changes, generate tests, identify defects and propose experiments. No claim of alpha or unsupported financial inference. AI-native means an instrumented learning and research workflow, not putting an LLM into the live numerical critical path.
+
+
+## ADR-005: interactive local research app (v0.3)
+
+The dashboard now offers explicit start/stop controls, settings for a new immutable run, a historical-run evaluator and an append-only notebook. Keep credential entry in the local .env file, not the browser or API. Reject cross-origin and non-loopback Host requests. The program starts disconnected unless --connect is explicitly requested. All prior captures and notes remain in SQLite. This remains a single-user local tool; do not expose it on a public interface without a deliberate production security architecture.

@@ -148,7 +148,6 @@ class Collector:
                                     pulse = {**events[-1], "symbol": symbol, "segment": state.segment, "bar_end": reference.isoformat(),
                                              "received": iso_ns(received_ns), "delivery_age_ms": age, "config": asdict(self.settings.pulse),
                                              "detected_at": iso_ns(time.time_ns())}
-                                    state.pulses.appendleft(pulse)
                             state.last_bar = {"time": timestamp, "close": bar.close, "volume": bar.volume,
                                               "age_ms": age, "received": iso_ns(received_ns)}
                             disposition = "accepted_bar"
@@ -161,6 +160,7 @@ class Collector:
                                 raw, pulse, time.time_ns() if pulse else None)
             self.counts["observations"] += 1
             if pulse is not None:
+                state.pulses.appendleft(pulse)
                 self.counts["confirmed_pulses"] += 1
             self.processing.append((time.perf_counter_ns()-started)/1e6)
 
@@ -177,7 +177,7 @@ class Collector:
                                 "warmup_bars": max(0,self.settings.pulse.span+self.settings.pulse.lookback+self.settings.pulse.confirmation-len(state.bars)),
                                 "rows": state.rows[-240:], "pulses": list(state.pulses),
                                 "latest_score": state.rows[-1]["score"] if state.rows else None})
-            return {"version":"0.2.0","provider":"Alpaca","feed":self.settings.feed,
+            return {"version":"0.3.0","provider":"Alpaca","feed":self.settings.feed,
                     "coverage":"Single IEX exchange" if self.settings.feed == "iex" else "Consolidated SIP feed",
                     "run_id":self.run_id,"started":iso_ns(self.started_ns),"server_time":iso_ns(now),
                     "phase":phase,"detail":self.detail,"last_received":iso_ns(self.last_received_ns),"quiet_ms":quiet_ms,

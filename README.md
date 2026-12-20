@@ -1,6 +1,6 @@
 # Market Pulse Intelligence (MPI)
 
-**v0.2 — Live observation. Research only.** A Python-first market signal research workbench. Explore whether the *observed* shape of a market impulse provides incremental information about directional persistence beyond simple momentum. No fabricated market data, no brokerage order execution, no claimed predictive edge.
+**v0.3 — Interactive live research workbench.** A Python-first market signal research workbench. Explore whether the *observed* shape of a market impulse provides incremental information about directional persistence beyond simple momentum. No fabricated market data, no brokerage order execution, no claimed predictive edge.
 
 ## Start on your laptop
 
@@ -21,9 +21,18 @@ Copy `.env.example` to `.env`, insert your Alpaca key ID and secret **locally**,
 python -m mpi
 ```
 
-Open http://127.0.0.1:8000. With no credentials the dashboard remains empty and explains the setup. `python -m mpi --offline` starts a deliberately empty dashboard. There is no synthetic mode; unit tests use controlled fixtures only.
+Open http://127.0.0.1:8000. In **Settings**, choose symbols, feed and pulse parameters, then select **Start new capture**. The app starts disconnected by default so you control when real data capture begins. Use `python -m mpi --connect` to connect immediately or `python -m mpi --offline` to keep the workspace disconnected at startup. With no credentials, live capture is disabled and the dashboard remains empty. There is no synthetic mode; unit tests use controlled fixtures only.
 
-Use Ctrl+C to stop capture. Your capture journal is local, in `data/mpi.sqlite3`. Monitor disk space; the v0.2 implementation commits each event separately, intentionally prioritizing a transparent record over maximum throughput.
+### Workspaces
+
+- **Monitor:** observed trade prices, selectable symbol and time window, real bar closes, normalized pulse scores, pulse confirmations and data integrity.
+- **Latency:** per-symbol trade and bar delivery-age percentiles, processing latency and quality counters.
+- **Research:** select an actual captured run and evaluate available 5/15/30/60-bar forward outcomes, export JSON and append research notes to your local journal.
+- **Settings:** control an explicit capture session and pre-register watchlist, feed and numerical parameters. Stop a capture before starting another one. New sessions preserve earlier recorded runs; credentials must be configured locally.
+
+The UI is loopback-only and does not send or expose credentials. The application rejects unexpected host and cross-origin requests. It has no brokerage or order API.
+
+Use the Stop capture button to end a run while keeping the workspace open; Ctrl+C stops the local server. Your capture journal is local, in `data/mpi.sqlite3`. Monitor disk space; the v0.2 implementation commits each event separately, intentionally prioritizing a transparent record over maximum throughput.
 
 ## What is implemented
 
@@ -31,8 +40,8 @@ Use Ctrl+C to stop capture. Your capture journal is local, in `data/mpi.sqlite3`
 - Provider timestamp vs local receipt time, per-event processing time, P50/P95/P99 over recent samples, per-symbol state, reconnect status.
 - One-minute causal finite exponential return filter, rolling RMS normalization, confirmation-based direction and shape.
 - Explicit stale, late/corrected, duplicate/out-of-order, and invalid data handling. Missing minutes reset analysis; revised bars are journaled but not substituted into already-issued observations.
-- Append-only SQLite records: run settings, observed provider payloads, receipt timestamps, dispositions, and immutable pulse events. No credentials in the journal.
-- Local browser dashboard, plus an HTTP real-CSV research endpoint if you later import an actual contiguous historical session.
+- Append-only SQLite records: run settings, observed provider payloads, receipt timestamps, dispositions, immutable pulse events and research notes. No credentials in the journal.
+- Local responsive four-screen browser app and session controls, plus an HTTP real-CSV research endpoint if you later import an actual contiguous historical session.
 - Recorded-data outcome CLI, unit and integration tests, GitHub Actions workflow.
 - Architecture, research roadmap, founder/research lead responsibilities, and first-session checklist.
 
@@ -62,6 +71,7 @@ mpi/
   data.py         strict bar contracts and CSV input
   engine.py       deterministic causal features / pulse analysis
   research.py     retrospective evaluation of recorded pulse events
+  application.py  session lifecycle and notebook
   server.py       loopback HTTP API/dashboard
   web/            lightweight browser UI
 tests/            deterministic unit and API/protocol integration tests

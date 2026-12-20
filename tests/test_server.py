@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
 from mpi.server import Handler
-from mpi.live import Collector
+from mpi.application import Application
 from mpi.config import Settings
 
 
@@ -15,9 +15,9 @@ class ServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
-        cls.collector = Collector(Settings(database=Path(cls.temp.name)/"test.sqlite3"))
+        cls.app = Application(Settings(database=Path(cls.temp.name)/"test.sqlite3"))
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        cls.server.collector = cls.collector
+        cls.server.app = cls.app
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base = f"http://127.0.0.1:{cls.server.server_port}"
@@ -27,11 +27,11 @@ class ServerTests(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join()
-        cls.collector.close()
+        cls.app.close()
         cls.temp.cleanup()
 
-    def post(self, body):
-        req = Request(self.base+"/api/analyze", data=json.dumps(body).encode(), headers={"Content-Type":"application/json"})
+    def post(self, body, path="/api/analyze", extra_headers=None):
+        req = Request(self.base+path, data=json.dumps(body).encode(), headers={"Content-Type":"application/json", **(extra_headers or {})})
         with urlopen(req, timeout=5) as r:
             return json.load(r)
 
@@ -45,7 +45,7 @@ class ServerTests(unittest.TestCase):
     def test_empty_live_state(self):
         with urlopen(self.base+"/api/live") as r:
             data=json.load(r)
-        self.assertEqual(data["phase"],"idle")
+        self.assertIn(data["phase"],["offline","credentials_required","stopped"])
         self.assertTrue(all(s["trade"] is None and s["bar"] is None for s in data["symbols"]))
         self.assertNotIn("secret",data)
 
@@ -65,3 +65,42 @@ class ServerTests(unittest.TestCase):
         data=self.post({"source":"csv","csv":"timestamp,close,volume\n2026-01-05T14:30:00Z,100,12\n2026-01-05T14:31:00Z,101,17"})
         self.assertIn("CSV",data["source"])
         self.assertEqual(len(data["rows"]),2)
+
+    def test_run_study_and_notes(self):
+        with urlopen(self.base+"/api/runs") as r:
+            runs=json.load(r)["runs"]
+        self.assertTrue(runs)
+        run=runs[0]["run_id"]
+        study=json.load(urlopen(self.base+"/api/research?run="+run))
+        self.assertEqual(study["events"],[])
+        self.assertEqual(len(study["summary"]),4)
+        note=self.post({"run_id":run,"title":"Assess observed evidence","hypothesis":"An observation could persist.","evidence":"","next_step":"Compare prior and later observations."},"/api/notes")
+        with urlopen(self.base+"/api/notes") as r:
+            notes=json.load(r)["notes"]
+        self.assertEqual(notes[0]["id"],note["id"])
+
+    def test_loopback_origin_protection(self):
+        with self.assertRaises(HTTPError) as cm:
+            self.post({"title":"External","hypothesis":"Should not write"},"/api/notes",{"Origin":"https://untrusted.example"})
+        self.assertEqual(cm.exception.code,403)
+        cm.exception.close()
+
+    def test_lifecycle_unconfigured(self):
+        data=self.post({"symbols":["NVDA","SPY"],"feed":"iex","pulse":{"span":4}},"/api/session/start")
+        self.assertEqual(data["phase"],"credentials_required")
+        self.assertEqual(data["config"]["span"],4)
+        self.assertFalse(data["capture_running"])
+        stopped=self.post({},"/api/session/stop")
+        self.assertEqual(stopped["phase"],"stopped")
+
+    def test_credentials_never_accepted_from_browser(self):
+        with self.assertRaises(HTTPError) as cm:
+            self.post({"key":"blocked","secret":"blocked"},"/api/session/start")
+        self.assertEqual(cm.exception.code,400)
+        cm.exception.close()
+
+    def test_invalid_study_run(self):
+        with self.assertRaises(HTTPError) as cm:
+            urlopen(self.base+"/api/research?run=invalid")
+        self.assertEqual(cm.exception.code,400)
+        cm.exception.close()

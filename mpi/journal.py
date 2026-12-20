@@ -27,6 +27,12 @@ class Journal:
             detected_ns INTEGER NOT NULL, payload_json TEXT NOT NULL,
             UNIQUE(observation_id)
         );
+        CREATE INDEX IF NOT EXISTS pulses_run_symbol ON pulses(run_id, symbol);
+        CREATE TABLE IF NOT EXISTS notes (
+            id INTEGER PRIMARY KEY, run_id TEXT, created_ns INTEGER NOT NULL,
+            title TEXT NOT NULL, hypothesis TEXT NOT NULL, evidence TEXT NOT NULL,
+            next_step TEXT NOT NULL
+        );
         """)
 
     def begin(self, run_id, started_ns, settings):
